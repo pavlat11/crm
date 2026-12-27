@@ -601,16 +601,23 @@ function dayRoute(list) {
 }
 /** Rozbalená je první nehotová zakázka a ty, které si montér otevřel sám. */
 const openJobs = new Map();
+const notesOf = (c) => c.events.filter((e) => e.kind === 'poznamka');
+/** Všechny poznámky od nejnovější. Když je jich moc, starší se rozbalí kliknutím. */
+function noteList(c) {
+  const line = (n) => h`<p class="text">${n.text} <small>${S.users.find((u) => u.id === n.user)?.name}, ${d(n.at)} ${n.at.slice(11)}</small></p>`;
+  const all = notesOf(c);
+  const top = all.length > 6 ? all.slice(0, 5) : all;
+  return h`${top.map(line)}${all.length > top.length ? h`<details><summary>Zobrazit starší poznámky (${all.length - top.length})</summary>${all.slice(top.length).map(line)}</details>` : ''}`;
+}
 function jobCard(c, i) {
   const kind = CRM.kindOf(c);
   const done = CRM.planDone(c);
-  const notes = c.events.filter((e) => e.kind === 'poznamka').slice(0, 2);
   const shots = (k, label) => h`<div class="shots"><form class="addphoto" data-do="fotky" data-row="${c.id}" data-item="0" data-kind="${k}" data-auto><label>${icon('foto')}${label}<input type="file" accept="image/*" multiple aria-label="Přidat foto ${label.toLowerCase()}"></label></form>
     ${c.photos.filter((p) => p.kind === k).map((p) => photoThumb(p))}</div>`;
   return h`<details class="job k-${kind} ${done ? 'done' : ''}" data-case="${c.id}" ${openJobs.get(c.id) ?? (i === 0 && !done) ? 'open' : ''}><summary><header><b>${c.plannedOn < today() ? `${d(c.plannedOn)} ` : ''}${c.plannedTime || 'Bez času'}</b><span>${KINDS[kind]}${c.plannedHours ? `, ${String(c.plannedHours).replace('.', ',')} h` : ''}</span><a href="#/z/${c.id}">${CRM.numberOf(c)}</a></header>
     <h2>${done ? icon('check') : ''}${c.customer}</h2>${c.address ? h`<p>${c.address}</p>` : ''}</summary><div class="jobbody">${clashNote(c)}${c.contact ? h`<p>Kontakt: ${c.contact}</p>` : ''}
     <div class="big2">${c.phone ? h`<a class="btn" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : ''}${c.address ? h`<a class="btn" target="_blank" rel="noopener noreferrer" href="${routeLink(c)}">${icon('navigace')}Navigovat</a>` : ''}</div>
-    ${c.description ? h`<p class="text say">${c.description}</p>` : ''}${notes.map((n) => h`<p class="text say"><b>Poznámka:</b> ${n.text}</p>`)}
+    ${c.description ? h`<p class="text say">${c.description}</p>` : ''}${notesOf(c).length ? h`<div class="say">${noteList(c)}</div>` : ''}
     ${c.items.length ? h`<ul class="parts">${c.items.map((it) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b>${it.place ? h` <small>${it.place}</small>` : ''}${it.note ? h`<small class="note">${it.note}</small>` : ''}</span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul>` : ''}
     <div class="pair">${shots('pred', 'Před')}${shots('po', 'Po')}</div>
     ${kind === 'zamereni' && !done ? h`<a class="btn measurebtn" href="#/zamerit/${c.id}">${icon('metr')}Vyplnit zaměření${c.items.length ? ` (${measured(c)} z ${c.items.length})` : ''}</a>` : ''}
@@ -783,7 +790,7 @@ function pageDetail(c) {
   const due = CRM.serviceDue(S, c);
   const follow = S.cases.find((x) => x.id === c.serviceNext && !x.deleted && !x.cancelled);
   const userName = (id) => S.users.find((u) => u.id === id)?.name ?? '';
-  const notes = c.events.filter((e) => e.kind === 'poznamka');
+  const notes = notesOf(c);
   const loose = c.photos.filter((p) => !p.item).length;
   const info = (label, value, empty = '–') => h`<div><dt>${label}</dt><dd>${value || h`<span class="none">${empty}</span>`}</dd></div>`;
   const panes = {
@@ -827,7 +834,7 @@ function pageDetail(c) {
     ${related.length ? h`<section class="card related"><h2>Další záznamy zákazníka</h2>${related.map((r) => h`<a class="line" href="#/z/${r.id}"><div><b>${CRM.numberOf(r)}</b><small>${goods(r) || catLabel(r)}</small></div>${pill(r)}</a>`)}</section>` : ''}
   </aside><div>
     ${c.description || notes.length ? h`<section class="card brief">${c.description ? h`<p class="text"><b>${c.section === 'servis' ? 'Závada' : 'Požadavek'}</b>${c.description}</p>` : ''}
-      ${notes.length ? h`<p class="text"><b>Poznámka</b>${notes[0].text}</p>` : ''}</section>` : ''}
+      ${notes.length ? h`<div class="notes"><b>${notes.length > 1 ? 'Poznámky' : 'Poznámka'}</b><div>${noteList(c)}</div></div>` : ''}</section>` : ''}
     <section class="card panes"><div class="tabs" role="tablist">${map(panes, (k, [l, n]) => h`<button role="tab" data-tab="${k}" aria-selected="${openTab.name === k}">${l} ${n ? h`<small>${n}</small>` : ''}</button>`)}</div>
       ${map(panes, (k, [, , body]) => h`<div class="pane" role="tabpanel" data-pane="${k}" ${openTab.name === k ? '' : 'hidden'}>${body}</div>`)}</section>
   </div></div>
