@@ -139,6 +139,7 @@ test('pravidelný servis', () => {
   c.serviceEvery = 12;
   eq(M.serviceDue(s, c), '');
   M.setStep(s, c, 'montaz', M.addMonths(M.today(), -12));
+  M.setFree(s, c, true);
   eq(M.watch(s).map((w) => w.kind), ['servis']);
   const n = M.createService(s, c.id);
   eq([n.section, n.customer, n.items[0].name, n.serviceEvery], ['servis', c.customer, 'Vrata', 12]);
@@ -166,7 +167,7 @@ test('hlídání zapomenutého', () => {
   eq(kinds(), []);
   p.purchases[0].dueOn = M.today(-1);
   eq(kinds(), ['dodani']);
-  p.purchases[0].arrivedOn = M.today();
+  M.setArrived(s, p, p.purchases[0].id, M.today());
   eq(kinds(), []);
   M.setStep(s, p, 'fav', M.today(-15));
   eq(kinds(), ['splatnost']);
@@ -362,4 +363,119 @@ test('vyřízené jsou bokem', () => {
   eq([M.closedOn(a), M.closedOn(c), Object.keys(M.filters('zakazka')).includes('hotove')], ['2026-05-03', '', false]);
   M.setStep(s, a, 'zaplaceno', null);
   eq(ids(s, 'zakazka', {}).sort(), [a.id, c.id].sort());
+});
+
+test('termíny: druh práce drží, dokud se nesplní', () => {
+  const s = M.emptyState();
+  // Kontaktovaná poptávka převedená na zakázku se pořád jede zaměřit.
+  const p = make(s, 'poptavka');
+  M.setStep(s, p, 'kontakt', M.today(-3));
+  M.convert(s, p.id, 'zakazka');
+  eq([M.kindOf(p), M.needsPlan(p)], ['zamereni', true]);
+  M.plan(s, p, { date: M.today(3), time: '09:00' });
+  eq([M.kindOf(p), p.steps.termin], ['zamereni', undefined]);
+  // Zaměřeno dřív: termín se uvolní a po vrácení kroku je zpátky.
+  M.setStep(s, p, 'zamereno', M.today());
+  eq([p.plannedOn, M.kindOf(p), M.visits(p).map((v) => [v.plannedOn, M.planDone(v)])], ['', 'montaz', [[M.today(), true]]]);
+  M.setStep(s, p, 'zamereno', null);
+  eq([p.plannedOn, p.plannedTime, M.kindOf(p), M.visits(p).length], [M.today(3), '09:00', 'zamereni', 1]);
+  // Montáž zadaná v údajích odškrtne termín montáže.
+  M.setStep(s, p, 'zamereno', M.today());
+  M.saveCase(s, p.id, 'zakazka', { ...p, plannedOn: M.today(6) });
+  eq([p.steps.termin, M.kindOf(p)], [M.today(6), 'montaz']);
+  // Servis bez dílů se po obhlídce vrátí k naplánování a není co objednat.
+  const v = make(s, 'servis', { plannedOn: M.today(-1) });
+  M.setStep(s, v, 'zamereno', M.today(-1));
+  eq([v.plannedOn, M.needsPlan(v), M.toOrder(v), M.nextStep(v)], ['', true, false, 'montaz']);
+});
+
+test('zboží po dodavatelích a zrušení objednávek', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  c.purchases.push(buy(s, s.suppliers[0].id, M.today(-2)), buy(s, s.suppliers[1].id, M.today(-2)));
+  M.setStep(s, c, 'zamereno', M.today(-3));
+  M.syncPurchases(s, c);
+  M.setInvoices(s, c, Object.fromEntries(c.purchases.map((p) => [p.id, { invoiceNo: '', invoiceOn: M.today() }])));
+  eq([M.needsPlan(c), M.onWay(s, c).length], [false, 2]); // faktura přišla, zboží ne
+  M.setArrived(s, c, c.purchases[0].id, M.today());
+  eq([Boolean(M.partial(c, 'dorazilo')), M.needsPlan(c)], [true, false]);
+  M.setArrived(s, c, c.purchases[1].id, M.today());
+  eq([c.steps.dorazilo, M.needsPlan(c)], [M.today(), true]);
+  M.setArrived(s, c, c.purchases[1].id, '');
+  eq(M.needsPlan(c), false);
+  M.plan(s, c, { date: M.today(2) }, true);
+  eq(M.watch(s).map((w) => w.kind), ['bezzbozi']);
+  M.setCancelled(s, c, true, 'Cena: moc drahé');
+  eq([M.toStorno(c).length, M.watch(s).map((w) => w.kind)], [1, ['storno']]);
+  M.setStorno(s, c, c.purchases[1].id, M.today());
+  eq(M.watch(s), []);
+  M.setCancelled(s, c, false);
+  eq([c.purchases[1].orderedOn, c.cancelReason, c.steps.objednano], ['', '', undefined]);
+});
+
+test('víc návštěv a nedokončená práce', () => {
+  const s = M.emptyState();
+  const [, a, b] = s.users.map((u) => u.id);
+  const c = make(s, 'zakazka');
+  M.setStep(s, c, 'zamereno', M.today(-9));
+  M.plan(s, c, { date: M.today(), time: '08:00', users: [a], days: 3 }, true);
+  eq([c.steps.termin, M.visits(c).length, M.visits(c).some((v) => [0, 6].includes(new Date(`${v.plannedOn}T12:00`).getDay()) && v.visit)], [M.today(), 3, false]);
+  const second = M.visits(c)[1];
+  const id = M.unfinished(s, c, 0, 'chybí lišta');
+  eq([c.plannedOn, c.steps.termin, c.again, M.visits(c).length], [second.plannedOn, second.plannedOn, null, 3]);
+  M.undoUnfinished(s, c, id);
+  eq([c.plannedOn, M.visits(c).length, M.visits(c).filter((v) => v.unfinished).length], [M.today(), 3, 0]);
+  M.planVisit(s, c, c.extra[0].id, { date: '' });
+  M.planVisit(s, c, c.extra[0].id, { date: '' });
+  eq(M.visits(c).length, 1);
+  M.unfinished(s, c, 0, '');
+  eq([c.plannedOn, M.needsPlan(c), M.status(c)[0], M.watch(s).map((w) => w.kind)], ['', true, 'Přijet znovu', ['termin']]);
+  M.plan(s, c, { date: M.today(4), time: '10:00', users: [a] }, true);
+  eq([c.again, M.needsPlan(c)], [null, false]);
+  // Kolize se hlídá i s dalšími dny a stejná zakázka nekoliduje sama se sebou.
+  const x = make(s, 'servis', { users: [b], plannedOn: M.today(1), plannedTime: '08:00' });
+  M.planVisit(s, x, 'novy', { date: M.today(4), time: '10:30', users: [a] });
+  eq(M.clashes(s, c).map((y) => y.id), [x.id]);
+  M.move(s, x, M.today(5), a, b, x.extra[0].id);
+  eq([M.clashes(s, c), x.extra[0].on, x.extra[0].users], [[], M.today(5), [b]]);
+  M.setStep(s, c, 'montaz', M.today(4));
+  eq(M.visits(c).every(M.planDone), true);
+});
+
+test('volno, reklamace a výsledky poptávek', () => {
+  const s = M.emptyState();
+  const a = s.users[1].id;
+  s.absences.push({ id: 900, user: a, kind: 'nemoc', from: M.today(1), to: M.today(2) });
+  const c = make(s, 'zakazka', { users: [a], plannedOn: M.today(2), pay: 'hotove' });
+  eq(M.awayCrew(s, c).map(([u]) => u.id), [a]);
+  M.plan(s, c, { date: M.today(3) });
+  eq(M.awayCrew(s, c), []);
+  eq([M.search(s, '', { platba: 'hotove' }).length, M.search(s, '', { platba: 'prevodem' }).length], [1, 0]);
+  c.items.push({ id: 901, category: 'vrata', subtype: 'montaz', name: 'Vrata', place: '', width: 1, height: 1, qty: 1, note: '', supplier: 0 });
+  M.setStep(s, c, 'montaz', M.today());
+  const r = M.createClaim(s, c.id, 'Nejde zavřít', true);
+  eq([r.section, r.origin, r.claim, r.free, r.items[0].name, r.items[0].id !== 901, r.description.includes('Nejde zavřít')], ['servis', c.id, true, true, 'Vrata', true, true]);
+  M.setStep(s, r, 'montaz', M.today());
+  eq(Boolean(r.steps.dokonceno), true); // záruční oprava se neplatí, uzavře se sama
+  const p = make(s, 'poptavka');
+  M.setStep(s, p, 'nabidka', M.today());
+  eq(M.offerStats(s).offers, 0);
+  M.setCancelled(s, p, true, 'Cena: o 5 000 víc');
+  const stats = M.offerStats(s);
+  eq([stats.offers, stats.offersWon, stats.lost, stats.reasons], [1, 0, 1, [['Cena', 1]]]);
+});
+
+test('starší data: termíny a zboží', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  M.setStep(s, c, 'zamereno', M.today(-5));
+  Object.assign(c, { plannedOn: M.today(3) });
+  const done = make(s, 'zakazka');
+  done.purchases.push(buy(s, s.suppliers[0].id, M.today(-9)));
+  Object.assign(done.steps, { objednano: M.today(-9), montaz: M.today(-1) });
+  for (const x of [c, done]) for (const k of ['plannedKind', 'extra', 'again', 'pay', 'cancelReason', 'cancelledOn', 'origin', 'claim']) delete x[k];
+  delete s.visitsLinked;
+  delete s.absences;
+  M.upgrade(s);
+  eq([c.steps.termin, M.kindOf(c), done.purchases[0].arrivedOn, done.steps.dorazilo, s.absences], [M.today(3), 'montaz', M.today(-1), M.today(-1), []]);
 });
