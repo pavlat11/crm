@@ -58,8 +58,8 @@ test('nezaplacené a hledání', () => {
   const c = make(s, 'zakazka');
   c.items.push({ category: 'vnitrni', name: 'Plisé', place: '', note: '' });
   c.purchases.push(buy(s, s.suppliers[0].id, '', '8009'));
-  M.setStep(s, c, 'dokonceno', M.today());
-  eq(M.status(c)[0], 'Dokončeno, nezaplaceno');
+  M.setStep(s, c, 'montaz', M.today());
+  eq(M.status(c)[0], 'Namontováno');
   eq(ids(s, '', { stav: 'nezaplaceno' }), [c.id]);
   M.setStep(s, c, 'zaplaceno', M.today());
   eq(ids(s, '', { stav: 'nezaplaceno' }), []);
@@ -138,13 +138,13 @@ test('pravidelný servis', () => {
   c.items.push({ id: 900, category: 'vrata', subtype: 'montaz', name: 'Vrata', place: '', width: 1, height: 1, qty: 1, note: '' });
   c.serviceEvery = 12;
   eq(M.serviceDue(s, c), '');
-  M.setStep(s, c, 'dokonceno', M.addMonths(M.today(), -12));
+  M.setStep(s, c, 'montaz', M.addMonths(M.today(), -12));
   eq(M.watch(s).map((w) => w.kind), ['servis']);
   const n = M.createService(s, c.id);
   eq([n.section, n.customer, n.items[0].name, n.serviceEvery], ['servis', c.customer, 'Vrata', 12]);
   eq([M.serviceDue(s, c), M.watch(s)], ['', []]);
   throws(() => M.createService(s, c.id), M.UserError);
-  M.setStep(s, n, 'dokonceno', M.today());
+  M.setStep(s, n, 'montaz', M.today());
   eq(M.serviceDue(s, n), M.addMonths(M.today(), 12));
   n.cancelled = true; // zrušený servis se připomene znovu
   eq(M.watch(s).map((w) => w.c.id), [c.id]);
@@ -258,4 +258,33 @@ test('pět zakázek za den není kolize', () => {
   eq(day.flatMap((c) => M.clashes(s, c)), []);
   day[0].plannedHours = 1.5;
   eq(M.clashes(s, day[0]).map((c) => c.id), [day[1].id]);
+});
+
+test('zakázka se uzavře po montáži a zaplacení', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  M.setStep(s, c, 'zaplaceno', M.today(-5)); // platba předem ji neuzavře
+  eq([M.status(c)[0], M.nextStep(c), M.stage(c)], ['Zaplaceno předem', 'zamereno', '']);
+  M.setStep(s, c, 'objednano', M.today(-4));
+  eq([M.status(c)[0], M.nextStep(c)], ['Objednáno, zaplaceno', 'fap']);
+  M.setStep(s, c, 'montaz', M.today(-1));
+  eq([M.status(c)[0], M.nextStep(c), c.steps.dokonceno], ['Dokončeno', '', M.today(-1)]);
+  M.setStep(s, c, 'zaplaceno', null);
+  eq([M.status(c)[0], M.nextStep(c), ids(s, '', { stav: 'hotove' })], ['Namontováno', 'fav', []]);
+  const w = make(s, 'servis');
+  M.setFree(s, w, true);
+  M.setStep(s, w, 'montaz', M.today());
+  eq([M.status(w)[0], ids(s, 'servis', { stav: 'nezaplaceno' })], ['Dokončeno', []]);
+  M.setFree(s, w, false);
+  eq([M.status(w)[0], M.nextStep(w)], ['Servis proveden', 'fav']);
+});
+
+test('starší záznamy s krokem Dokončeno', () => {
+  const s = M.emptyState();
+  const [a, b] = [make(s, 'servis'), make(s, 'zakazka')];
+  delete a.free;
+  a.steps = { dokonceno: '2026-05-01', zaplaceno: '2026-05-03' };
+  b.steps = { dokonceno: '2026-05-01' };
+  M.upgrade(M.upgrade(s));
+  eq([a.steps, b.steps], [{ dokonceno: '2026-05-03', zaplaceno: '2026-05-03', montaz: '2026-05-01' }, { montaz: '2026-05-01' }]);
 });

@@ -11,15 +11,15 @@
   const SUBTYPES = { montaz: 'Montáž', servis: 'Servis' };
   const JOB_STEPS = {
     zamereno: 'Zaměřeno', objednano: 'Objednáno', fap: 'Faktura od dodavatele', termin: 'Termín montáže', montaz: 'Namontováno',
-    fav: 'Faktura vystavena', zaplaceno: 'Zaplaceno od zákazníka', dokonceno: 'Dokončeno',
+    fav: 'Faktura vystavena', zaplaceno: 'Zaplaceno od zákazníka',
   };
   const STEPS = {
     poptavka: { kontakt: 'Zákazník kontaktován', zamereno: 'Zaměřeno', nabidka: 'Nabídka odeslána' },
     zakazka: JOB_STEPS,
     horrman: JOB_STEPS,
     servis: {
-      zamereno: 'Zaměřeno', objednano: 'Objednáno', fap: 'Faktura od dodavatele',
-      fav: 'Faktura vystavena', zaplaceno: 'Zaplaceno od zákazníka', dokonceno: 'Hotovo',
+      zamereno: 'Zaměřeno', objednano: 'Objednáno', fap: 'Faktura od dodavatele', montaz: 'Servis proveden',
+      fav: 'Faktura vystavena', zaplaceno: 'Zaplaceno od zákazníka',
     },
   };
 
@@ -67,7 +67,7 @@
     fav: ['Faktura vystavena', 'Faktura {faktura}', 'Dobrý den,\n\nvystavili jsme vám fakturu za: {produkty}.\nČíslo faktury: {faktura}\nSplatnost: {splatnost}\n\n{podpis}'],
     upominka: ['Upomínka platby', 'Připomínka platby, faktura {faktura}', 'Dobrý den,\n\ndovolujeme si připomenout neuhrazenou fakturu.\nČíslo faktury: {faktura}\nSplatnost byla: {splatnost}\n\nPokud jste už platili, berte tento e-mail jako bezpředmětný.\n\n{podpis}'],
     zaplaceno: ['Zaplaceno', 'Potvrzení platby', 'Dobrý den,\n\npotvrzujeme přijetí platby za zakázku {cislo}. Děkujeme.\n\n{podpis}'],
-    dokonceno: ['Dokončeno', 'Zakázka {cislo} je dokončená', 'Dobrý den,\n\nvaše zakázka je dokončená: {produkty}.\nDěkujeme, že jste si vybrali nás.\n\n{podpis}'],
+    dokonceno: ['Servis proveden', 'Servis {cislo} je hotový', 'Dobrý den,\n\nservis je hotový: {produkty}.\nKdyby cokoli nefungovalo, jak má, ozvěte se nám.\n\n{podpis}'],
     pravidelny: ['Nabídka pravidelného servisu', 'Blíží se pravidelný servis', 'Dobrý den,\n\nblíží se termín pravidelného servisu: {produkty}.\nMáme naplánovat návštěvu? Stačí odpovědět na tento e-mail a domluvíme den.\n\n{podpis}'],
     objednavka: ['Objednávka dodavateli', 'Objednávka, zakázka {cislo}', 'Dobrý den,\n\nobjednáváme u vás:\n\n{polozky}\n\nProsíme o potvrzení objednávky a termín dodání.\nNaše číslo zakázky: {cislo}\n\n{podpis}'],
     volny: ['Vlastní text', '', 'Dobrý den,\n\n\n\n{podpis}'],
@@ -102,6 +102,12 @@
       ...(form ? parseFields(form.fields).filter((x) => x.required && !it.params[x.label]).map((x) => x.label.toLowerCase()) : [])].filter(Boolean);
   }
 
+  /** Zakázka se uzavře sama, když je práce hotová a zaplacená, nebo se za ni neplatí. Datum uzavření je steps.dokonceno. */
+  function syncDone(c) {
+    if (c.steps.montaz && (c.steps.zaplaceno || c.free)) c.steps.dokonceno = [c.steps.montaz, c.free ? '' : c.steps.zaplaceno].sort().at(-1);
+    else delete c.steps.dokonceno;
+  }
+
   /** Doplní údaje, které starší uložená data ještě nemají. */
   function upgrade(s) {
     s.settings.watch = { ...WATCH, ...s.settings.watch };
@@ -115,6 +121,10 @@
         i.form ??= 0;
         i.params ??= {};
       }
+      c.free ??= false;
+      // Dřív se Dokončeno odškrtávalo zvlášť, hotová práce se z něj převezme.
+      if (c.steps.dokonceno) c.steps.montaz ??= c.steps.dokonceno;
+      if (c.section !== 'poptavka') syncDone(c);
       c.plannedHours ??= 0;
       c.serviceEvery ??= 0;
       c.serviceOn ??= '';
@@ -206,7 +216,7 @@
     }
     const c = {
       id: newId(s), section, category: 'ostatni', subtype: '', customer: '', contact: '', phone: '', email: '', address: '', description: '',
-      plannedOn: '', plannedTime: '', plannedHours: 0, price: null, invoiceNo: '', invoiceDue: '', serviceEvery: 0, serviceOn: '', serviceNext: 0, snooze: {}, cancelled: false, deleted: false,
+      plannedOn: '', plannedTime: '', plannedHours: 0, price: null, invoiceNo: '', invoiceDue: '', free: false, serviceEvery: 0, serviceOn: '', serviceNext: 0, snooze: {}, cancelled: false, deleted: false,
       users: [], steps: {}, items: [], purchases: [], photos: [], events: [], ...data, ...num,
     };
     s.cases.push(c);
@@ -233,11 +243,13 @@
     if (!label) throw new UserError('Neznámý krok.');
     if (!date) {
       delete c.steps[step];
+      syncDone(c);
       if (step === 'termin') Object.assign(c, { plannedOn: '', plannedTime: '' });
       log(s, c, `Zrušen krok: ${label}`);
       return;
     }
     c.steps[step] = date;
+    syncDone(c);
     if (step === 'termin') c.plannedOn = date;
     // Splněné zaměření uvolní termín, aby nezůstalo viset jako nesplněná montáž.
     if (step === 'zamereno' && c.section !== 'servis' && !c.steps.termin && c.plannedOn && c.plannedOn <= date) Object.assign(c, { plannedOn: '', plannedTime: '', plannedHours: 0 });
@@ -286,13 +298,32 @@
     return hit.length;
   }
 
+  /** Poslední hotový krok. Platba předem se nepočítá, práce ještě pokračuje. */
+  const PAY = ['fav', 'zaplaceno'];
+  function stage(c) {
+    const keys = Object.keys(STEPS[c.section]);
+    if (c.steps.dokonceno) return 'zaplaceno';
+    return keys.filter((k) => c.steps[k] && !(PAY.includes(k) && c.steps.zaplaceno)).at(-1) ?? '';
+  }
+  function nextStep(c) {
+    if (c.cancelled || c.steps.dokonceno) return '';
+    const keys = Object.keys(STEPS[c.section]).filter((k) => !(PAY.includes(k) && (c.free || c.steps.zaplaceno)));
+    return keys[keys.findLastIndex((k) => c.steps[k]) + 1] ?? (c.section !== 'poptavka' && !c.steps.montaz ? 'montaz' : '');
+  }
+  function setFree(s, c, free) {
+    c.free = free;
+    syncDone(c);
+    log(s, c, free ? 'Bez placení' : 'Zakázka se bude platit');
+  }
+
   function status(c) {
     if (c.cancelled) return ['Zrušeno', 'off'];
-    const defs = STEPS[c.section];
-    if (defs.dokonceno && c.steps.dokonceno) return c.steps.zaplaceno ? [defs.dokonceno, 'done'] : [`${defs.dokonceno}, nezaplaceno`, 'warn'];
-    const last = Object.keys(defs).filter((k) => c.steps[k]).at(-1);
-    if (last === 'termin') return [`Montáž ${d(c.steps.termin)}`, 'plan'];
-    return last ? [defs[last], 'run'] : ['Nové', 'new'];
+    if (c.steps.dokonceno) return ['Dokončeno', 'done'];
+    const last = stage(c);
+    const early = c.steps.zaplaceno ? ', zaplaceno' : '';
+    if (!last) return early ? ['Zaplaceno předem', 'run'] : ['Nové', 'new'];
+    if (last === 'termin') return [`Montáž ${d(c.steps.termin)}${early}`, 'plan'];
+    return [STEPS[c.section][last] + early, 'run'];
   }
 
   /* ---------- Plánování ---------- */
@@ -303,7 +334,7 @@
     return c.section === 'poptavka' || !Object.keys(c.steps).length ? 'zamereni' : 'montaz';
   }
   const KINDS = { zamereni: 'Zaměření', montaz: 'Montáž', servis: 'Servis' };
-  const DONE_STEP = { zamereni: 'zamereno', montaz: 'montaz', servis: 'dokonceno' };
+  const DONE_STEP = { zamereni: 'zamereno', montaz: 'montaz', servis: 'montaz' };
   const planDone = (c) => Boolean(c.steps.montaz || c.steps.dokonceno);
 
   function plan(s, c, { date, time = c.plannedTime, hours = c.plannedHours, users = c.users }, install = kindOf(c) === 'montaz') {
@@ -359,7 +390,7 @@
   /** Kdy má být další servis. Prázdné, když se nehlídá, zakázka není hotová nebo už je servis založený. */
   function serviceDue(s, c) {
     if (!c.serviceEvery || c.cancelled || c.section === 'poptavka' || alive(s, c.serviceNext)) return '';
-    return c.serviceOn || (c.steps.dokonceno ? addMonths(c.steps.dokonceno, c.serviceEvery) : '');
+    return c.serviceOn || (c.steps.montaz ? addMonths(c.steps.montaz, c.serviceEvery) : '');
   }
   function createService(s, id) {
     const c = find(s, id);
@@ -395,7 +426,7 @@
         const waits = rows.filter((p) => p.orderedOn && !p.invoiceNo && !p.arrivedOn).map((p) => [p.dueOn || addDays(p.orderedOn, dodani), p]).filter(([due]) => due < now).sort()[0];
         if (waits) add('dodani', waits[0], `Zboží nedorazilo, objednáno ${d(waits[1].orderedOn)}`);
       }
-      if (c.steps.fav && !c.steps.zaplaceno && invoiceDue(s, c) < now) add('splatnost', invoiceDue(s, c), `Faktura po splatnosti ${d(invoiceDue(s, c))}`);
+      if (c.steps.fav && !c.steps.zaplaceno && !c.free && invoiceDue(s, c) < now) add('splatnost', invoiceDue(s, c), `Faktura po splatnosti ${d(invoiceDue(s, c))}`);
       const due = serviceDue(s, c);
       if (due && addDays(due, -30) <= now) add('servis', due, `Pravidelný servis ${d(due)}`);
     }
@@ -485,8 +516,8 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
       fap: ['Čeká na fakturu dodavatele', (c) => job(c) && open(c) && c.steps.objednano && !c.steps.fap],
       planovat: ['Domluvit montáž', (c) => install(c) && c.steps.fap && !c.steps.termin],
       montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
-      fakturovat: ['K fakturaci', (c) => job(c) && (c.steps.montaz || c.steps.dokonceno) && !c.steps.fav && !c.steps.zaplaceno],
-      nezaplaceno: ['Nezaplaceno', (c) => job(c) && (c.steps.fav || c.steps.montaz || c.steps.dokonceno) && !c.steps.zaplaceno],
+      fakturovat: ['K fakturaci', (c) => job(c) && !c.free && c.steps.montaz && !c.steps.fav && !c.steps.zaplaceno],
+      nezaplaceno: ['Nezaplaceno', (c) => job(c) && !c.free && (c.steps.fav || c.steps.montaz) && !c.steps.zaplaceno],
       hotove: ['Dokončené', (c) => job(c) && c.steps.dokonceno],
       zrusene: ['Zrušené', (c) => c.cancelled],
       vse: ['Vše', () => true],
@@ -617,7 +648,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
         const date = today(-ago);
         if (step === 'fap') c.purchases.forEach((p) => Object.assign(p, { invoiceNo: String(fap + Math.floor(i / 4)), invoiceOn: date }));
         if (step === 'fav') c.invoiceNo = `FAV${date.slice(0, 4)}${pad(i + 1, 4)}`;
-        if (step === 'montaz') { setStep(s, c, 'termin', date); stamp(ago); }
+        if (step === 'montaz' && STEPS[section].termin) { setStep(s, c, 'termin', date); stamp(ago); }
         setStep(s, c, step, date);
         stamp(ago);
       });
@@ -663,7 +694,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
     FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, needsPlan, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
-    find, log, saveCase, convert, setStep, syncPurchases, status, filters, search, texts, wordsOf, addSamples,
+    find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, filters, search, texts, wordsOf, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CRM = api;
