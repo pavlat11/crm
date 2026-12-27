@@ -1168,10 +1168,11 @@ function pageDay(q) {
       <div class="agenda">${list.map((c, i) => h`${gapBefore(list, i)}${jobCard(c, c === firstOpen ? 0 : 1)}`)}</div>`
     : h`<p class="empty">Na tento den nic není.${next ? h` Nejbližší termín je <a href="${to(next.plannedOn)}">${dayName(next.plannedOn).toLowerCase()}</a>.` : ''}</p>`}`];
 }
-/** Volno mezi dvěma zakázkami, aspoň půl hodiny. */
+/** Volno mezi dvěma zakázkami, aspoň půl hodiny, nebo jejich překryv. */
 function gapBefore(list, i) {
   if (!i || !list[i].plannedTime) return '';
-  const free = minutes(list[i].plannedTime) - Math.max(...list.slice(0, i).map((c) => spanOf(c)[1]));
+  const free = minutes(list[i].plannedTime) - Math.max(...list.slice(0, i).map((c) => (c.plannedTime ? spanOf(c)[1] : 0)));
+  if (free < 0 && !CRM.planDone(list[i])) return h`<p class="agap bad">Překrývá se s předchozí o ${hrs(-free / 60)}</p>`;
   return free >= 30 ? h`<p class="agap">${hrs(free / 60)} volno</p>` : '';
 }
 /** Celý den jako jedna trasa v mapách. */

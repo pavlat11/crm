@@ -1343,6 +1343,36 @@
       setInvoices(s, c, { [c.purchases[0].id]: { invoiceNo: '1040', invoiceOn: today(-1) } });
     };
     const G = SAMPLE_GOODS, H = SAMPLE_HORRMAN, V = SAMPLE_SERVICE;
+    /** Plné dny dvou montérů, dnešek a nejbližší pracovní dny: pět zakázek, něco hotové, jedna přes druhou, jedna bez času. */
+    const fullDays = () => {
+      const [a, b, helper] = crew;
+      const next = workday(today());
+      const DAYS = [
+        [a, today(), [['07:30', 1, 'zamereni', true], ['09:00', 2, 'montaz', true], ['11:30', 1, 'servis'], ['13:00', 2, 'montaz'], ['14:30', 1.5, 'zamereni']]],
+        [b, today(), [['08:00', 3, 'montaz', true], ['11:30', 1, 'zamereni'], ['13:00', 1.5, 'servis'], ['15:00', 1, 'zamereni'], ['', 0, 'servis']]],
+        [a, next, [['07:30', 2, 'montaz'], ['10:00', 1, 'servis'], ['11:30', 1, 'zamereni'], ['13:00', 2, 'montaz'], ['', 0, 'zamereni']]],
+        [b, next, [['08:00', 1, 'servis'], ['09:30', 1, 'zamereni'], ['11:00', 2, 'montaz'], ['12:30', 1, 'servis'], ['15:00', 1, 'zamereni']]],
+        [a, workday(next), [['08:00', 1, 'zamereni'], ['09:30', 1.5, 'servis'], ['11:30', 1, 'zamereni'], ['13:00', 2, 'montaz'], ['15:30', 1, 'servis']]],
+      ];
+      // Co už na ty dny měli, převezme kolega, ať má každý přesně pět zakázek.
+      const TIMES = ['12:30', '14:00', '15:30', '17:00'];
+      const taken = {};
+      for (const c of s.cases.slice(first)) {
+        if (planDone(c)) continue;
+        for (const v of [{ on: c.plannedOn, set: (x) => Object.assign(c, { users: x.users, plannedTime: x.time }), users: c.users }, ...c.extra.filter((e) => !e.done).map((e) => ({ on: e.on, set: (x) => Object.assign(e, x), users: e.users }))]) {
+          if (!DAYS.some(([u, day]) => day === v.on && v.users.includes(u))) continue;
+          const k = taken[v.on] = (taken[v.on] ?? 0) + 1;
+          v.set({ users: [helper], time: TIMES[k - 1] ?? '' });
+        }
+      }
+      DAYS.forEach(([user, date, list], row) => list.forEach(([time, hours, kind, done], k) => {
+        const at = row * 5 + k;
+        const c = kind === 'montaz' ? add('zakazka', G[at % 8], 14, 3) : kind === 'servis' ? add('servis', V[at % 6], 3, 0) : add('poptavka', G[(at + 3) % 8], 2, 1);
+        if (kind === 'montaz' && !c.steps.dorazilo) setStep(s, c, 'dorazilo', today(-1));
+        schedule(s, c, { date, time, hours, users: [user] }, kind === 'montaz');
+        if (done) setStep(s, c, DONE_STEP[kind], today());
+      }));
+    };
 
     // Nejdřív starší hotové, ať čísla jdou podle času.
     [[82, 7], [76, 7], [71, 7], [64, 7], [58, 7], [51, 7], [47, 7], [41, 5], [36, 4], [31, 5], [27, 3], [24, 3], [21, 3], [18, 2], [15, 2], [12, 2], [9, 1], [7, 1], [4, 0], [2, 0]]
@@ -1423,6 +1453,7 @@
     unfinished(s, half, 0, 'chybí jedna krycí lišta');
     const repair = fresh.find((c) => c.section === 'servis' && !c.steps.montaz && c.plannedOn > today());
     if (repair) planVisit(s, repair, 'novy', { date: workday(repair.plannedOn), time: '13:00' });
+    if (crew.length > 2) fullDays();
     // V historii ať je vidět víc lidí: práci na místě dělá montér, zbytek kancelář.
     const office = s.users.find((u) => !u.installer)?.id ?? s.me;
     for (const c of s.cases.slice(first)) for (const e of c.events) e.user = c.users.length && /^(Zaměřeno|Namontováno|Vyřešeno|Čeká na díl|Nedokončeno)/.test(e.text) ? c.users[0] : office;
