@@ -663,11 +663,14 @@ function complaintRow({ c, x }, linked = false) {
             : swap ? h`<a class="btn small" href="#/z/${swap.id}">Výměna ${CRM.numberOf(swap)}</a>` : ''}
       <button class="link" data-do="reklamacezpet" data-row="${c.id}" data-id="${x.id}" ${state === 'neodeslano' ? raw('data-confirm="Smazat tuto reklamaci?"') : ''}>${state === 'neodeslano' ? 'Smazat' : 'Vrátit zpět'}</button></div></div>`;
 }
+/** Reklamovat jde, až když je zboží tady. Po montáži i bez odškrtnutého „Dorazilo“. */
+const received = (c, p) => Boolean(p.arrivedOn || c.steps.montaz);
 /** Vadný výrobek od dodavatele. purchase předvybere dodavatele, u kterého člověk klikl. */
 function openComplaint(id, purchase = 0) {
   const c = CRM.find(S, id);
   const p = c.purchases.find((x) => x.id === purchase);
-  const items = p ? [...CRM.itemsOf(c, p), ...c.items.filter((i) => !CRM.itemsOf(c, p).includes(i))] : c.items;
+  const waiting = c.purchases.filter((x) => !received(c, x)).flatMap((x) => CRM.itemsOf(c, x));
+  const items = p ? CRM.itemsOf(c, p) : c.items.filter((i) => !waiting.includes(i));
   const sup = p?.supplier || CRM.sourceOf(S, c, items[0]).supplier;
   popup(h`<dialog id="okno"><form data-do="reklamovat" data-row="${id}"><h2>Reklamovat u dodavatele</h2>
     ${items.length ? h`<label class="f"><span>Co je vadné</span><select name="item" data-complaint>${options(items.map((i) => [i.id, [i.name || CATEGORIES[i.category], i.place, i.width || i.height ? `${num(i.width)} × ${num(i.height)}` : ''].filter(Boolean).join(', ')]))}</select></label>` : field('Co je vadné', 'name', '', 'required maxlength="200"')}
@@ -700,7 +703,7 @@ function pageComplaints() {
   const claims = openClaims();
   const past = S.cases.filter((c) => c.claim && !c.deleted && !claims.includes(c));
   return ['reklamace', h`<div class="head"><h1>Reklamace <small>${open.length + claims.length}</small></h1></div>
-    <h2>U dodavatelů</h2>${open.length ? h`<section class="card">${open.map((y) => complaintRow(y, true))}</section>` : h`<p class="empty">Žádná otevřená reklamace. Založíte ji v zakázce na záložce Objednávky tlačítkem Reklamovat.</p>`}
+    <h2>U dodavatelů</h2>${open.length ? h`<section class="card">${open.map((y) => complaintRow(y, true))}</section>` : h`<p class="empty">Žádná otevřená reklamace. Založíte ji v zakázce na záložce Objednávky tlačítkem Reklamovat, jakmile zboží dorazí.</p>`}
     ${done.length ? h`<details class="gap"><summary>Vyřešené (${done.length})</summary><section class="card">${done.slice(0, 60).map((y) => complaintRow(y, true))}</section></details>` : ''}
     <h2>Od zákazníků</h2>${claims.length ? table(claims, null) : h`<p class="empty">Žádná otevřená reklamace. Založíte ji u hotové zakázky tlačítkem Reklamace.</p>`}
     ${past.length ? h`<details class="gap"><summary>Vyřízené (${past.length})</summary>${table(past, null)}</details>` : ''}`];
@@ -1030,7 +1033,7 @@ function pageDetail(c) {
     : h`<p class="empty">Zatím žádné produkty. Přidejte výrobek s rozměry, poznámkou a fotkou.</p>`}${itemForm(c)}`],
     nakup: ['Objednávky', c.purchases.length, h`${c.purchases.length ? h`<div class="orders"><div class="or th"><span>Dodavatel a produkty</span><span>Objednáno</span><span>Dodání</span><span>Faktura (FAP)</span></div>
         ${c.purchases.map((p) => h`<div class="or"><div><b>${supplierName(p.supplier)}</b><small>${goods({ items: CRM.itemsOf(c, p) }) || 'bez přiřazených produktů'}</small>${p.note ? h`<small class="note">${p.note}</small>` : ''}</div><span>${p.orderedOn ? h`<button class="link" data-orders="${c.id}" title="Změnit nebo zrušit">${d(p.orderedOn)}</button>` : h`<span class="none">ne</span>`}</span><span>${p.stornoOn ? 'objednávka zrušená' : p.arrivedOn ? h`dorazilo <button class="link" data-delivery="${c.id}" title="Změnit nebo zrušit">${d(p.arrivedOn)}</button>` : h`${p.dueOn ? `slíbeno ${d(p.dueOn)} ` : ''}${p.orderedOn && !c.cancelled ? h`<button class="btn small" data-delivery="${c.id}">Dorazilo</button>` : ''}`}</span><span>${p.invoiceNo ? h`<a href="${href('faktury', { dod: p.supplier, fa: p.invoiceNo })}">${p.invoiceNo}</a> z ${invoiceDay(c, p)}` : CRM.invoiced(p) ? h`přišla ${invoiceDay(c, p)}` : h`<span class="none">nepřišla</span>`}</span>
-          <span class="oracts">${c.cancelled ? '' : CRM.pending(p) ? h`<button class="btn small primary" data-orders="${c.id}">Objednat</button>` : CRM.invoiced(p) ? '' : h`<button class="btn small" data-invoice="${p.id}" data-row="${c.id}">Zadat fakturu</button>`}${!c.cancelled && p.orderedOn ? h`<button class="btn small" data-complain="${c.id}" data-purchase="${p.id}">Reklamovat</button>` : ''}<button class="edit" data-open="nakup-${p.id}" aria-label="Upravit objednávku" title="Upravit">${icon('upravit')}</button></span></div>${purchaseForm(c, p)}`)}</div>` : c.items.length ? '' : h`<p class="empty">Zakázka zatím nemá žádný produkt. Přidejte ho a vyberte u něj dodavatele, objednávka se tu objeví sama.</p><button class="btn small primary" data-open="produkt-novy">${icon('plus')}Přidat produkt</button>`}
+          <span class="oracts">${c.cancelled ? '' : CRM.pending(p) ? h`<button class="btn small primary" data-orders="${c.id}">Objednat</button>` : CRM.invoiced(p) ? '' : h`<button class="btn small" data-invoice="${p.id}" data-row="${c.id}">Zadat fakturu</button>`}${!c.cancelled && received(c, p) ? h`<button class="btn small" data-complain="${c.id}" data-purchase="${p.id}">Reklamovat</button>` : ''}<button class="edit" data-open="nakup-${p.id}" aria-label="Upravit objednávku" title="Upravit">${icon('upravit')}</button></span></div>${purchaseForm(c, p)}`)}</div>` : c.items.length ? '' : h`<p class="empty">Zakázka zatím nemá žádný produkt. Přidejte ho a vyberte u něj dodavatele, objednávka se tu objeví sama.</p><button class="btn small primary" data-open="produkt-novy">${icon('plus')}Přidat produkt</button>`}
       ${c.items.some((i) => !i.supplier) ? h`<div class="near choose"><p>Bez dodavatele: <b>${goods({ items: c.items.filter((i) => !i.supplier) })}</b></p><button class="btn small primary" data-orders="${c.id}">Vybrat dodavatele</button></div>` : ''}
       <p class="other">Objednáváte něco, co není v produktech? <button class="link" data-open="nakup-novy">Zapsat objednávku bez produktu</button></p>${purchaseForm(c)}`],
     fotky: ['Fotky', loose, h`${[['pred', 'Před'], ['po', 'Po'], ['', 'Ostatní']].map(([k, l]) => h`<div class="phase"><b>${l}</b>${photosHtml(c, 0, k)}</div>`)}`],
