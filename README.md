@@ -2,6 +2,14 @@
 
 Evidence poptávek, zakázek, zakázek Hörmann a servisu. Funguje v prohlížeči na počítači i v mobilu.
 
+## Zkušební verze v HTML
+
+Složka `docs/` je celé CRM jen v HTML a JavaScriptu, bez serveru a databáze. Běží na GitHub Pages: v repozitáři **Settings → Pages**, Source **Deploy from a branch**, složka **/docs**.
+
+Data i fotky zůstávají v prohlížeči, kde byly zadané. Nesdílejí se mezi lidmi ani zařízeními. V Nastavení se dají uložit do souboru a načíst jinde.
+
+Zbytek návodu popisuje serverovou verzi v PHP se společnou databází.
+
 ## Co je potřeba
 
 PHP 8.1 nebo novější s rozšířeními `pdo_sqlite`, `gd`, `mbstring` a `zip`. Žádná další databáze ani instalace balíčků.
@@ -43,5 +51,6 @@ Správce stáhne databázi i fotky v Nastavení. Obnova: rozbalte zálohu do slo
 - `app/actions.php` stránky a formuláře
 - `app/views/` šablony
 - `tests/run.php` testy, spouští se `php tests/run.php`
+- `docs/model.js` a `docs/app.js` pravidla a stránky HTML verze, testy `node --test`
 
 Repozitář nesmí obsahovat skutečné údaje zákazníků. Složka `data/` je proto v `.gitignore`.

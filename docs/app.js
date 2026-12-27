@@ -1,0 +1,733 @@
+'use strict';
+/* Stránky a formuláře. Data i fotky jsou jen v tomto prohlížeči (IndexedDB). */
+const { SECTIONS, CATEGORIES, SUBTYPES, METHODS, STEPS, UserError, d, kc, today } = CRM;
+const app = document.getElementById('app');
+let S = null; // stav načtený z úložiště
+
+/* ---------- Úložiště ---------- */
+
+const dbReady = new Promise((ok, fail) => {
+  const r = indexedDB.open('janajanu-crm', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('state'); r.result.createObjectStore('photos'); };
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => fail(r.error);
+});
+const wait = (r) => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
+const store = async (name, mode = 'readonly') => (await dbReady).transaction(name, mode).objectStore(name);
+const otherTabs = 'BroadcastChannel' in window ? new BroadcastChannel('janajanu-crm') : null;
+
+async function load() {
+  S = await wait((await store('state')).get('crm')) ?? CRM.emptyState();
+}
+
+/** Změna nad čerstvě načteným stavem v jedné transakci, takže se dvě otevřená okna nepřepíšou. */
+async function change(fn, photos = []) {
+  const tx = (await dbReady).transaction(['state', 'photos'], 'readwrite');
+  const done = new Promise((ok, fail) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => fail(tx.error ?? new Error('Uložení se nepovedlo')); });
+  done.catch(() => {});
+  const fresh = await wait(tx.objectStore('state').get('crm')) ?? CRM.emptyState();
+  let result;
+  try {
+    result = fn(fresh, tx.objectStore('photos'));
+  } catch (e) {
+    tx.abort();
+    throw e;
+  }
+  for (const [id, blob] of photos) tx.objectStore('photos').put(blob, id);
+  tx.objectStore('state').put(fresh, 'crm');
+  await done;
+  S = fresh;
+  otherTabs?.postMessage(1);
+  navigator.storage?.persist?.();
+  return result;
+}
+
+const urls = new Map();
+async function photoUrl(id) {
+  if (!urls.has(id)) {
+    const blob = await wait((await store('photos')).get(id));
+    if (!blob) return '';
+    urls.set(id, URL.createObjectURL(blob));
+  }
+  return urls.get(id);
+}
+
+/** Zmenší fotku z mobilu, aby se jich do prohlížeče vešlo co nejvíc. */
+async function shrink(file) {
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    throw new UserError(`Soubor „${file.name}“ se nepodařilo otevřít jako fotku. Zkuste JPG nebo PNG.`);
+  }
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * k);
+  cv.height = Math.round(bmp.height * k);
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  return new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.84));
+}
+async function readPhotos(form) {
+  const files = [...(form.querySelector('[type=file]')?.files ?? [])];
+  const out = [];
+  for (const f of files) out.push([crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, await shrink(f)]);
+  return out;
+}
+
+/* ---------- Skládání HTML ---------- */
+
+class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
+const raw = (s) => new Html(s);
+const esc = (v) => (v instanceof Html ? v.s : Array.isArray(v) ? v.map(esc).join('') : v === null || v === undefined || v === false ? ''
+  : String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`));
+/** Šablona, která všechny vložené hodnoty ošetří. */
+const h = (parts, ...vals) => raw(parts.reduce((out, p, i) => out + esc(vals[i - 1]) + p));
+const map = (obj, fn) => Object.entries(obj).map(([k, v]) => fn(k, v));
+
+const PATHS = {
+  prehled: '<path d="M4 5h16v15H4zM4 10h16M8 3v4M16 3v4"/>',
+  poptavka: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
+  zakazka: '<path d="M6 4h12v17H6zM9 9h6M9 13h6M9 17h3"/>',
+  horrman: '<path d="M3 21V9l9-5 9 5v12M7 21v-9h10v9M7 15h10M7 18h10"/>',
+  servis: '<path d="M14.5 6.5a4 4 0 0 1 5-1.5l-2.6 2.6 1.5 1.5L21 6.5a4 4 0 0 1-5.5 5L8 19a2.1 2.1 0 0 1-3-3l7.5-7.500a4 4 0 0 1 2-2z"/>',
+  vnitrni: '<path d="M4 4h16M5 8h14M5 12h14M5 16h14M12 16v4"/>',
+  venkovni: '<path d="M4 4h16v16H4zM4 8h16M4 11h16M4 14h16"/>',
+  vrata: '<path d="M3 21V8l9-5 9 5v13M7 21V11h10v10M7 14h10M7 17h10"/>',
+  ostatni: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  hledat: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  mapa: '<path d="M12 21s7-6.2 7-11.500a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  mail: '<path d="M3 6h18v13H3zM3 7l9 7 9-7"/>',
+  foto: '<path d="M4 8h4l1.5-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  check: '<path d="m5 12.5 4.5 4.500L19 7.5"/>',
+  vic: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  sipka: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+};
+PATHS.telefon = PATHS.poptavka;
+const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`);
+const badge = (u) => h`<span class="mark" style="--c:${u.color}" title="${u.name}">${u.mark || u.name[0]}</span>`;
+const slats = (c) => h`<span class="slats" aria-hidden="true">${map(STEPS[c.section], (k, l) => h`<i class="${c.steps[k] ? 'on' : ''}" title="${l} ${d(c.steps[k])}"></i>`)}</span>`;
+const catLabel = (x) => CATEGORIES[x.category] + (x.subtype ? `, ${SUBTYPES[x.subtype].toLowerCase()}` : '');
+const options = (list, sel) => list.map(([v, l]) => h`<option value="${v}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${l}</option>`);
+const field = (label, name, value = '', attrs = '') => h`<label class="f"><span>${label}</span><input name="${name}" value="${value ?? ''}" ${raw(attrs)}></label>`;
+const closeBtn = h`<button type="button" class="btn" data-close>Zavřít</button>`;
+const href = (path, query = {}) => {
+  const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '' && v !== undefined && v !== null)).toString();
+  return `#/${path}${q ? `?${q}` : ''}`;
+};
+const people = (c) => S.users.filter((u) => c.users.includes(u.id));
+const supplierName = (id) => S.suppliers.find((x) => x.id === id)?.name ?? '';
+const byName = (a, b) => a.name.localeCompare(b.name, 'cs');
+
+function dayName(date) {
+  if (date === today()) return `Dnes ${d(date)}`;
+  if (date === today(1)) return `Zítra ${d(date)}`;
+  const n = new Date(`${date}T12:00`).toLocaleDateString('cs-CZ', { weekday: 'long' });
+  return `${n[0].toUpperCase()}${n.slice(1)} ${d(date)}`;
+}
+
+function categoryFields(cat, sub) {
+  return h`<fieldset class="pick"><legend>Kategorie</legend>
+    <div class="cats">${map(CATEGORIES, (k, l) => h`<label><input type="radio" name="category" value="${k}" required ${k === cat ? 'checked' : ''}><span>${icon(k)}${l}</span></label>`)}</div>
+    <div class="subs">${map(SUBTYPES, (k, l) => h`<label><input type="radio" name="subtype" value="${k}" ${k === sub ? 'checked' : ''}><span>${l}</span></label>`)}</div></fieldset>`;
+}
+function supplierField(sel, required) {
+  const list = S.suppliers.filter((x) => x.active || x.id === sel).sort(byName).map((x) => [x.id, x.name]);
+  return h`<label class="f"><span>Dodavatel</span><select name="supplier" data-supplier ${required ? 'required' : ''}><option value="">${required ? 'Vyberte' : 'Zatím nevím'}</option>${options(list, sel)}<option value="new">+ Přidat nového</option></select></label>
+    <label class="f" data-supplier-new hidden><span>Název nového dodavatele</span><input name="supplierNew" maxlength="80"></label>`;
+}
+
+/* ---------- Stránky ---------- */
+
+function layout(nav, content, q = '') {
+  const cur = (k) => (nav === k ? raw('aria-current="page"') : '');
+  return h`<header class="side">
+    <a class="brand" href="#/"><span class="slats" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>Janajanu</a>
+    <nav><a href="#/" ${cur('prehled')}>${icon('prehled')}Přehled</a>
+      ${map(SECTIONS, (k, s) => h`<a href="${href(s.path)}" ${cur(k)}>${icon(k)}<span class="long">${s.label}</span><span class="short">${s.short}</span></a>`)}</nav>
+    <a class="gear" href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}<span>Nastavení</span></a></header>
+  <div class="top"><form class="search" data-do="hledat" role="search">${icon('hledat')}<input type="search" name="q" value="${q}" placeholder="Jméno, telefon, číslo zakázky, faktura…" aria-label="Hledat ve všem"></form>
+    <button class="btn primary" data-open="novy" aria-label="Nový záznam">${icon('plus')}<span>Nový záznam</span></button></div>
+  <dialog id="novy"><h2>Co chcete založit?</h2><div class="choices">${map(SECTIONS, (k, s) => h`<a href="#/nova/${k}">${icon(k)}${s.one}</a>`)}</div>${closeBtn}</dialog>
+  <main><p class="flash" role="status" hidden></p>${content}</main>`;
+}
+
+const rowsHtml = (cases, mixed) => h`<div class="rows">${cases.map((c) => {
+  const [label, tone] = CRM.status(c);
+  const what = c.items.length ? c.items.map((i) => (i.qty > 1 ? `${i.qty}× ` : '') + (i.name || CATEGORIES[i.category])).join(', ') : c.description;
+  const kind = mixed && (c.section === 'poptavka' || c.section === 'servis');
+  return h`<a class="row ${tone === 'off' ? 'off' : ''}" href="#/z/${c.id}">
+    <span class="num">${CRM.numberOf(c)}</span>
+    <span class="who"><strong>${c.customer}</strong><small>${c.address || c.phone}</small></span>
+    <span class="what"><span>${icon(c.category)}${catLabel(c)}</span><small>${what}</small></span>
+    <span class="sup">${[...new Set(c.purchases.map((p) => supplierName(p.supplier)))].join(', ')}</span>
+    <span class="ppl">${people(c).map(badge)}</span>
+    <span class="when">${d(c.plannedOn)} ${c.plannedOn && c.plannedTime ? h`<small>${c.plannedTime}</small>` : ''}</span>
+    <span class="state ${tone}">${slats(c)}<span>${kind ? `${SECTIONS[c.section].one}: ${label.toLowerCase()}` : label}</span></span></a>`;
+})}</div>`;
+
+function pageOverview(q) {
+  const me = S.users.find((u) => u.id === S.me);
+  const mine = (q.kdo ?? (me?.installer ? 'ja' : '')) === 'ja';
+  const who = mine ? S.me : '';
+  const tiles = [['poptavka', 'aktivni', 'Otevřené poptávky', 'poptavky'], ['', 'objednat', 'Čeká na objednání', 'vse'], ['', 'fap', 'Čeká na fakturu dodavatele', 'vse'],
+    ['', 'fakturovat', 'K fakturaci', 'vse'], ['', 'nezaplaceno', 'Nezaplaceno zákazníkem', 'vse']];
+  const plan = S.cases.filter((c) => !c.deleted && !c.cancelled && c.plannedOn && !c.steps.dokonceno && !c.steps.montaz && (!mine || c.users.includes(S.me)))
+    .sort((a, b) => a.plannedOn.localeCompare(b.plannedOn) || (a.plannedTime || '99').localeCompare(b.plannedTime || '99'));
+  const late = plan.filter((c) => c.plannedOn < today()).reverse();
+  const days = [...new Set(plan.map((c) => c.plannedOn).filter((x) => x >= today()))];
+  return ['prehled', h`<div class="head"><h1>Přehled</h1><div class="seg">
+      <a href="#/?kdo=ja" ${mine ? raw('aria-current="true"') : ''}>Moje</a><a href="#/?kdo=vsichni" ${mine ? '' : raw('aria-current="true"')}>Celá firma</a></div></div>
+    ${S.cases.length ? '' : h`<section class="card"><h2>Zkušební verze</h2><p>Vše, co zadáte, se ukládá jen v tomto prohlížeči. Nikdo jiný to nevidí a na jiném zařízení to nebude.</p>
+      <div class="actions"><button class="btn primary" data-do="ukazka">Vložit ukázkové zakázky</button><a class="btn" href="#/nova/poptavka">Založit první poptávku</a></div></section>`}
+    <ul class="queue">${tiles.map(([s, stav, l, path]) => {
+      const n = CRM.search(S, s, { stav, kdo: who }).length;
+      return h`<li><a href="${href(path, { stav, kdo: who })}" class="${n ? '' : 'zero'}"><b>${n}</b><span>${l}</span></a></li>`;
+    })}</ul>
+    ${late.length ? h`<h2>Po termínu</h2>${rowsHtml(late, true)}` : ''}
+    ${days.map((day) => h`<h2>${dayName(day)}</h2>${rowsHtml(plan.filter((c) => c.plannedOn === day), true)}`)}
+    ${days.length ? '' : h`<h2>Nejbližší termíny</h2><p class="empty">Nic není naplánováno. Termín zaměření nebo montáže zadáte u poptávky či zakázky a objeví se tady.</p>`}`];
+}
+
+function pageList(section, f) {
+  const path = section ? SECTIONS[section].path : 'vse';
+  const defs = CRM.filters(section);
+  const state = defs[f.stav] ? f.stav : f.q ? '' : 'aktivni';
+  const found = CRM.search(S, section, f);
+  const shown = found.slice(0, Number(f.pocet) || 100);
+  const tab = (kat, label) => h`<a href="${href(path, { ...f, kat, typ: '' })}" ${(f.kat ?? '') === kat ? raw('aria-current="true"') : ''}>${kat ? icon(kat) : ''}${label}</a>`;
+  const installers = S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]);
+  return [section, h`<div class="head"><h1>${section ? SECTIONS[section].label : f.q ? 'Hledání' : defs[state][0]} <small>${found.length}</small></h1>
+      ${section ? h`<a class="btn" href="#/nova/${section}">${icon('plus')}${SECTIONS[section].add}</a>` : ''}</div>
+    <nav class="tabs" aria-label="Kategorie">${tab('', 'Vše')}${map(CATEGORIES, tab)}</nav>
+    <form class="filters" data-do="filtr" data-path="${path}" data-auto><input type="hidden" name="kat" value="${f.kat}">
+      ${f.kat === 'vrata' ? h`<select name="typ" aria-label="Montáž nebo servis"><option value="">Montáž i servis</option>${options(Object.entries(SUBTYPES), f.typ)}</select>` : ''}
+      <select name="stav" aria-label="Stav">${state ? '' : h`<option value="">Jakýkoli stav</option>`}${options(map(defs, (k, v) => [k, v[0]]), state)}</select>
+      <select name="kdo" aria-label="Montér"><option value="">Všichni montéři</option>${options(installers, f.kdo)}</select>
+      <select name="dod" aria-label="Dodavatel"><option value="">Všichni dodavatelé</option>${options(S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), f.dod)}</select>
+      <input type="search" name="q" value="${f.q}" placeholder="Hledat v seznamu" aria-label="Hledat v seznamu"></form>
+    ${shown.length ? rowsHtml(shown, !section) : h`<p class="empty">${f.q || f.kat || f.kdo || f.dod ? 'Tomuto výběru nic neodpovídá.' : 'Zatím tu nic není.'} ${Object.keys(f).length ? h`<a href="#/${path}">Zrušit filtry</a>` : ''}</p>`}
+    ${found.length > shown.length ? h`<p class="pager"><a class="btn" href="${href(path, { ...f, pocet: shown.length + 100 })}">Zobrazit další</a></p>` : ''}`, section ? '' : f.q];
+}
+
+function pageForm(section, c) {
+  const v = c ?? { receivedOn: today(), users: [] };
+  const crew = S.users.filter((u) => u.installer && (u.active || v.users.includes(u.id)));
+  return [section, h`<div class="head"><h1>${c ? `Upravit ${CRM.numberOf(c)}` : SECTIONS[section].add}</h1></div>
+    <form class="card big" data-do="ulozit" data-id="${c?.id ?? ''}" data-section="${section}">
+      ${categoryFields(v.category, v.subtype)}
+      <div class="grid2"><label class="f suggest"><span>Zákazník</span><input name="customer" required maxlength="300" autocomplete="off" data-customer value="${v.customer}" placeholder="Jméno nebo firma"></label>
+        ${field('Telefon', 'phone', v.phone, 'type="tel" maxlength="60" autocomplete="off"')}
+        ${field('Adresa', 'address', v.address, 'maxlength="300" autocomplete="off" placeholder="Ulice, město, PSČ"')}
+        ${field('E-mail', 'email', v.email, 'type="email" maxlength="200" autocomplete="off"')}</div>
+      <label class="f"><span>${section === 'servis' ? 'Závada nebo požadavek' : 'Co zákazník chce'}</span><textarea name="description" rows="4">${v.description}</textarea></label>
+      <div class="grid2">${c ? '' : supplierField()}
+        <div class="grid2 tight">${field('Termín zaměření / montáže', 'plannedOn', v.plannedOn, 'type="date"')}${field('Čas', 'plannedTime', v.plannedTime, 'type="time"')}</div></div>
+      <fieldset class="pick"><legend>Montéři</legend><div class="people">${crew.map((u) => h`<label><input type="checkbox" name="users" value="${u.id}" ${v.users.includes(u.id) ? 'checked' : ''}><span>${badge(u)}${u.name}</span></label>`)}</div></fieldset>
+      <details ${c && (c.contact || c.price !== null) ? 'open' : ''}><summary>Další údaje</summary><div class="grid2">
+        ${field('Kontaktní osoba', 'contact', v.contact, 'maxlength="300"')}${field('Cena pro zákazníka (Kč)', 'price', v.price, 'inputmode="numeric"')}
+        ${field('Datum přijetí', 'receivedOn', v.receivedOn, 'type="date" required')}${field('Číslo', 'number', c ? CRM.numberOf(c) : '', 'maxlength="20" placeholder="přidělí se samo"')}</div></details>
+      <div class="actions"><button class="btn primary">${c ? 'Uložit' : 'Založit'}</button><a class="btn" href="${c ? `#/z/${c.id}` : href(SECTIONS[section].path)}">Zrušit</a></div>
+    </form>`];
+}
+
+const photosHtml = (c, item) => h`<div class="photos">${c.photos.filter((p) => p.item === item).map((p) => h`<figure><a href="#" data-photo="${p.id}"><img data-src="${p.id}" alt="Fotka ze dne ${d(p.at)}"></a>
+    <button data-do="fotkapryc" data-photo-id="${p.id}" data-confirm="Smazat tuto fotku?" aria-label="Smazat fotku">×</button></figure>`)}
+  <form class="addphoto" data-do="fotky" data-item="${item}" data-auto><label>${icon('foto')}<span>Přidat foto</span><input type="file" accept="image/*" multiple></label></form></div>`;
+
+const itemForm = (c, it) => h`<dialog id="produkt-${it?.id ?? 'novy'}" class="wide"><form data-do="produkt" data-item="${it?.id ?? ''}">
+  <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>${categoryFields(it?.category ?? c.category, it?.subtype ?? c.subtype)}
+  <div class="grid2">${field('Produkt', 'name', it?.name, 'maxlength="300" placeholder="např. horizontální žaluzie"')}${field('Pozice', 'place', it?.place, 'maxlength="300" placeholder="např. kuchyň, levé okno"')}</div>
+  <div class="grid3">${field('Šířka (mm)', 'width', it?.width, 'inputmode="numeric"')}${field('Výška (mm)', 'height', it?.height, 'inputmode="numeric"')}${field('Kusů', 'qty', it?.qty ?? 1, 'inputmode="numeric"')}</div>
+  <label class="f"><span>Poznámka</span><textarea name="note" rows="2">${it?.note}</textarea></label>
+  <label class="f"><span>Fotky</span><input type="file" accept="image/*" multiple></label>
+  <div class="actions"><button class="btn primary">${it ? 'Uložit' : 'Přidat'}</button>${closeBtn}</div></form></dialog>`;
+
+const purchaseForm = (p) => h`<dialog id="nakup-${p?.id ?? 'novy'}"><form data-do="nakup" data-row="${p?.id ?? ''}">
+  <h2>${p ? 'Objednávka u dodavatele' : 'Přidat dodavatele'}</h2>${supplierField(p?.supplier, true)}
+  ${field('Objednáno dne', 'orderedOn', p?.orderedOn, 'type="date"')}
+  <div class="grid2">${field('Číslo faktury (FAP)', 'invoiceNo', p?.invoiceNo, 'maxlength="60"')}${field('Datum faktury', 'invoiceOn', p?.invoiceOn, 'type="date"')}</div>
+  ${field('Poznámka', 'note', p?.note, 'maxlength="500"')}
+  <div class="actions"><button class="btn primary">Uložit</button>${p ? h`<button type="button" class="btn danger" data-do="nakuppryc" data-row="${p.id}" data-confirm="Smazat tuto objednávku?">Smazat</button>` : ''}${closeBtn}</div></form></dialog>`;
+
+function stepDialog(c, k, label, left) {
+  const on = c.steps[k];
+  return h`<dialog id="krok-${k}"><form data-do="krok" data-step="${k}"><h2>${label}</h2>${field('Datum', 'date', on || today(), 'type="date" required')}
+    ${k === 'fav' ? field('Číslo vydané faktury (FAV)', 'invoiceNo', c.invoiceNo, 'maxlength="60"') : ''}
+    ${k === 'fap' && c.purchases.some((p) => !p.invoiceNo) ? field('Číslo faktury dodavatele (FAP)', 'invoiceNo', '', 'maxlength="60"') : ''}
+    ${k === 'zaplaceno' && !on && (left === null || left > 0) ? h`<div class="grid2">${field('Přijatá částka (Kč, nepovinné)', 'amount', left ?? '', 'inputmode="numeric"')}${methodField()}</div>` : ''}
+    <div class="actions"><button class="btn primary">${on ? 'Uložit' : 'Označit jako hotové'}</button>${on ? h`<button type="button" class="btn danger" data-do="krokpryc" data-step="${k}">Zrušit krok</button>` : ''}${closeBtn}</div></form></dialog>`;
+}
+const methodField = () => h`<label class="f"><span>Jak</span><select name="method">${options(Object.entries(METHODS), 'hotove')}</select></label>`;
+const mm = (n) => (n ? `${String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0')} mm` : '–');
+
+function pageDetail(c) {
+  const job = c.section !== 'poptavka';
+  const [label, tone] = CRM.status(c);
+  const paid = CRM.paid(c);
+  const left = c.price === null ? null : c.price - paid;
+  const steps = STEPS[c.section];
+  const digits = (x) => x.phone.replace(/\D/g, '').slice(-9);
+  const related = digits(c).length === 9 ? S.cases.filter((x) => x !== c && !x.deleted && digits(x) === digits(c)).reverse().slice(0, 10) : [];
+  const userName = (id) => S.users.find((u) => u.id === id)?.name ?? '';
+  return [c.section, h`<div class="head case"><div>
+      <p class="crumb"><a href="${href(SECTIONS[c.section].path)}">${SECTIONS[c.section].one}</a> <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
+      <h1>${c.customer}</h1><p class="meta">${icon(c.category)}${catLabel(c)} <span class="state ${tone}"><span>${label}</span></span></p></div>
+    <div class="actions">${!job && !c.cancelled ? h`<button class="btn primary" data-open="prevest">${icon('sipka')}Převést na zakázku</button>` : ''}
+      <a class="btn" href="#/z/${c.id}/upravit">Upravit</a><button class="btn" data-open="dalsi">Další</button></div></div>
+  <div class="quick">${c.phone ? h`<a class="btn" href="tel:${c.phone.split(/[,;/]/)[0].replace(/[^\d+]/g, '')}">${icon('telefon')}${c.phone}</a>` : ''}
+    ${c.address ? h`<a class="btn" target="_blank" rel="noopener noreferrer" href="https://mapy.cz/zakladni?q=${encodeURIComponent(c.address)}">${icon('mapa')}${c.address}</a>` : ''}
+    ${c.email ? h`<a class="btn" href="mailto:${c.email}">${icon('mail')}${c.email}</a>` : ''}</div>
+  <ol class="steps">${map(steps, (k, l) => h`<li class="${c.steps[k] ? 'on' : ''}"><button data-open="krok-${k}" ${c.cancelled ? 'disabled' : ''}><span class="tick">${c.steps[k] ? icon('check') : ''}</span><span>${l}</span><small>${c.steps[k] ? d(c.steps[k]) : 'Označit'}</small></button></li>`)}</ol>
+  ${map(steps, (k, l) => stepDialog(c, k, l, left))}
+  <div class="cols"><div>
+    ${c.description ? h`<section class="card"><h2>${c.section === 'servis' ? 'Závada nebo požadavek' : 'Požadavek'}</h2><p class="text">${c.description}</p></section>` : ''}
+    <section class="card"><div class="cardhead"><h2>Produkty</h2><button class="btn" data-open="produkt-novy">${icon('plus')}Přidat produkt</button></div>
+      ${c.items.length ? '' : h`<p class="empty">Přidejte výrobek s rozměry, poznámkou a fotkou.</p>`}
+      ${c.items.map((it, n) => h`<article class="item"><span class="pos">${n + 1}</span><div>
+        <h3>${it.name || CATEGORIES[it.category]}${it.place ? h` <span>${it.place}</span>` : ''}</h3><p class="meta">${icon(it.category)}${catLabel(it)}</p>
+        <dl class="dims"><div><dt>Šířka</dt><dd>${mm(it.width)}</dd></div><div><dt>Výška</dt><dd>${mm(it.height)}</dd></div><div><dt>Kusů</dt><dd>${it.qty}</dd></div></dl>
+        ${it.note ? h`<p class="text">${it.note}</p>` : ''}${photosHtml(c, it.id)}
+        <div class="mini"><button class="link" data-open="produkt-${it.id}">Upravit</button><button class="link danger" data-do="produktpryc" data-item="${it.id}" data-confirm="Smazat produkt i s jeho fotkami?">Smazat</button></div></div></article>${itemForm(c, it)}`)}
+      ${itemForm(c)}</section>
+    <section class="card"><h2>Ostatní fotky</h2>${photosHtml(c, 0)}</section>
+    <section class="card" id="historie"><h2>Poznámky a historie</h2>
+      <form class="notebox" data-do="poznamka"><textarea name="text" rows="2" required maxlength="3000" aria-label="Nová poznámka" placeholder="Napište poznámku pro ostatní"></textarea><button class="btn">Přidat</button></form>
+      <ul class="events">${c.events.map((ev) => h`<li class="${ev.kind}"><p class="text">${ev.text}</p><small>${userName(ev.user)}, ${d(ev.at)} ${ev.at.slice(11)}</small></li>`)}</ul></section>
+  </div><div>
+    <section class="card" id="termin"><h2>Termín a montéři</h2><p class="term">${c.plannedOn ? h`<b>${dayName(c.plannedOn)}</b>${c.plannedTime ? ` v ${c.plannedTime}` : ''}` : 'Termín zatím není'}</p>
+      ${c.users.length ? h`<ul class="crew">${people(c).map((u) => h`<li>${badge(u)}${u.name}</li>`)}</ul>` : h`<p class="empty">Nikdo není přiřazený.</p>`}
+      ${c.contact ? h`<p><small>Kontaktní osoba</small><br>${c.contact}</p>` : ''}<p><small>Přijato ${d(c.receivedOn)}</small></p></section>
+    <section class="card"><div class="cardhead"><h2>Dodavatelé</h2><button class="btn" data-open="nakup-novy">${icon('plus')}Přidat</button></div>
+      ${c.purchases.length ? '' : h`<p class="empty">Zatím bez dodavatele.</p>`}
+      ${c.purchases.map((p) => h`<div class="line"><div><b>${supplierName(p.supplier)}</b><small>${p.orderedOn ? `Objednáno ${d(p.orderedOn)}` : 'Neobjednáno'}</small>
+        <small>${p.invoiceNo ? `FAP ${p.invoiceNo} z ${d(p.invoiceOn)}` : 'Faktura zatím nepřišla'}</small>${p.note ? h`<small>${p.note}</small>` : ''}</div><button class="link" data-open="nakup-${p.id}">Upravit</button></div>${purchaseForm(p)}`)}
+      ${purchaseForm()}</section>
+    <section class="card"><div class="cardhead"><h2>Platby zákazníka</h2><button class="btn" data-open="platba">${icon('plus')}Přidat</button></div>
+      <dl class="money"><div><dt>Cena</dt><dd>${c.price === null ? 'neuvedena' : kc(c.price)}</dd></div><div><dt>Přijato</dt><dd>${kc(paid)}</dd></div>
+        ${left === null ? '' : h`<div class="${left > 0 ? 'due' : ''}"><dt>${left < 0 ? 'Přeplatek' : 'Zbývá'}</dt><dd>${kc(Math.abs(left))}</dd></div>`}
+        ${c.invoiceNo ? h`<div><dt>Vydaná faktura</dt><dd>${c.invoiceNo}</dd></div>` : ''}</dl>
+      ${c.payments.map((p) => h`<div class="line"><div><b>${kc(p.amount)}</b><small>${METHODS[p.method]} ${d(p.date)}${p.note ? `, ${p.note}` : ''}</small></div><button class="link danger" data-do="platbapryc" data-row="${p.id}" data-confirm="Smazat tuto platbu?">Smazat</button></div>`)}
+      <dialog id="platba"><form data-do="platba"><h2>Přidat platbu</h2><div class="grid2">${field('Částka (Kč)', 'amount', '', 'inputmode="numeric" required')}${methodField()}</div>
+        ${field('Datum', 'date', today(), 'type="date" required')}${field('Poznámka', 'note', '', 'maxlength="300" placeholder="např. záloha"')}<div class="actions"><button class="btn primary">Přidat</button>${closeBtn}</div></form></dialog></section>
+    ${related.length ? h`<section class="card"><h2>Další záznamy zákazníka</h2>${related.map((r) => h`<a class="line" href="#/z/${r.id}"><div><b>${CRM.numberOf(r)}</b><small>${catLabel(r)}, ${d(r.receivedOn)}</small></div><small>${CRM.status(r)[0]}</small></a>`)}</section>` : ''}
+  </div></div>
+  <dialog id="prevest"><h2>${job ? 'Přesunout do jiné sekce' : 'Kam poptávku převést?'}</h2><p>${job ? 'Záznam dostane nové číslo. Všechny údaje zůstanou.' : 'Všechny údaje, produkty i fotky se přenesou a přidělí se číslo.'}</p>
+    <div class="choices">${map(SECTIONS, (k, s) => (k === 'poptavka' || k === c.section ? '' : h`<button data-do="prevest" data-target="${k}">${icon(k)}${s.one}</button>`))}</div>${closeBtn}</dialog>
+  <dialog id="dalsi"><h2>Další možnosti</h2><div class="stack">${job ? h`<button class="btn" data-open="prevest">Přesunout do jiné sekce</button>` : ''}
+    <form class="stack" data-do="zrusit">${c.cancelled ? '' : field('Důvod zrušení (nepovinné)', 'reason', '', 'maxlength="500"')}<button class="btn">${c.cancelled ? 'Obnovit' : job ? 'Zrušit zakázku' : 'Zrušit poptávku'}</button></form>
+    <button class="btn danger" data-do="smazat" data-confirm="Přesunout záznam do koše?">Smazat záznam</button>${closeBtn}</div></dialog>`];
+}
+
+function pageSettings() {
+  const userDlg = (u) => h`<dialog id="clovek-${u?.id ?? 'novy'}"><form data-do="clovek" data-row="${u?.id ?? ''}"><h2>${u?.name ?? 'Přidat člověka'}</h2>${field('Jméno', 'name', u?.name, 'required maxlength="80"')}
+    <div class="grid2">${field('Písmeno', 'mark', u?.mark, 'maxlength="2" placeholder="např. B"')}${field('Barva', 'color', u?.color ?? '#3d5a80', 'type="color"')}</div>
+    <label class="tickbox"><input type="checkbox" name="installer" ${u?.installer ?? true ? 'checked' : ''}> Montér, jde přiřadit k zakázce</label>
+    ${u ? h`<label class="tickbox"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Aktivní</label>` : ''}<div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>`;
+  const supDlg = (s) => h`<dialog id="dodavatel-${s?.id ?? 'novy'}"><form data-do="dodavatel" data-row="${s?.id ?? ''}"><h2>${s?.name ?? 'Přidat dodavatele'}</h2>${field('Název', 'name', s?.name, 'required maxlength="80"')}
+    <div class="grid2">${field('Telefon', 'phone', s?.phone, 'type="tel"')}${field('E-mail', 'email', s?.email, 'type="email"')}</div>${field('Poznámka', 'note', s?.note)}
+    ${s ? h`<label class="tickbox"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Nabízet při výběru</label>` : ''}<div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>`;
+  const trash = S.cases.filter((c) => c.deleted);
+  const { last, lastYear, yearly } = S.settings;
+  return ['nastaveni', h`<div class="head"><h1>Nastavení</h1></div><div class="cols even"><div>
+    <section class="card"><h2>Kdo teď s CRM pracuje</h2><p>Podle toho se podepisuje historie a vybírá „Moje“ v přehledu. Ve zkušební verzi se nikdo nepřihlašuje.</p>
+      <form data-do="ja" data-auto><select name="me" aria-label="Kdo pracuje">${options(S.users.filter((u) => u.active).map((u) => [u.id, u.name]), S.me)}</select></form></section>
+    <section class="card"><div class="cardhead"><h2>Lidé a montéři</h2><button class="btn" data-open="clovek-novy">${icon('plus')}Přidat</button></div>
+      ${S.users.map((u) => h`<div class="line ${u.active ? '' : 'off'}">${badge(u)}<div><b>${u.name}</b><small>${[u.installer && 'montér', !u.active && 'neaktivní'].filter(Boolean).join(', ')}</small></div><button class="link" data-open="clovek-${u.id}">Upravit</button></div>${userDlg(u)}`)}${userDlg()}</section>
+    <section class="card"><h2>Číslování</h2><p>Poslední čísla použitá na papíře v roce ${lastYear}. Nové záznamy pokračují dalším volným číslem.</p>
+      <form data-do="cisla"><div class="grid3">${field('Zakázky', 'zakazka', last.zakazka, 'inputmode="numeric"')}${field('Hörmann', 'horrman', last.horrman, 'inputmode="numeric"')}${field('Servis', 'servis', last.servis, 'inputmode="numeric"')}</div>
+        <label class="tickbox"><input type="checkbox" name="yearly" ${yearly ? 'checked' : ''}> Zakázky číslovat každý rok znovu od 1</label><button class="btn">Uložit</button></form></section>
+  </div><div>
+    <section class="card"><div class="cardhead"><h2>Dodavatelé</h2><button class="btn" data-open="dodavatel-novy">${icon('plus')}Přidat</button></div>
+      ${[...S.suppliers].sort(byName).map((s) => h`<div class="line ${s.active ? '' : 'off'}"><div><b>${s.name}</b><small>${[s.phone, s.email, s.note, !s.active && 'skrytý'].filter(Boolean).join(', ')}</small></div><button class="link" data-open="dodavatel-${s.id}">Upravit</button></div>${supDlg(s)}`)}${supDlg()}</section>
+    <section class="card"><h2>Data v tomto prohlížeči</h2><p>Smazáním dat prohlížeče o záznamy přijdete. Do souboru si je můžete uložit nebo přenést na jiné zařízení.</p>
+      <div class="actions"><button class="btn" data-do="zaloha">Uložit do souboru</button><button class="btn" data-do="vybrat">Načíst ze souboru</button><button class="btn danger" data-do="vymazat" data-confirm="Opravdu smazat všechny záznamy, fotky i nastavení? Nejde to vrátit.">Smazat vše</button></div>
+      <input type="file" id="soubor" accept=".json,application/json" hidden></section>
+    <section class="card"><h2>Koš</h2>${trash.length ? '' : h`<p class="empty">Koš je prázdný.</p>`}
+      ${trash.map((c) => h`<div class="line"><div><b>${CRM.numberOf(c)} ${c.customer}</b></div><button class="link" data-do="obnovit" data-row="${c.id}">Obnovit</button></div>`)}</section>
+  </div></div>`];
+}
+
+const pageMissing = () => ['', h`<div class="notice"><h1>Tady nic není</h1><p>Záznam neexistuje nebo byl smazán.</p><a class="btn primary" href="#/">Na přehled</a></div>`];
+
+/* ---------- Vykreslení ---------- */
+
+function route() {
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const q = Object.fromEntries(new URLSearchParams(query));
+  if (!path) return pageOverview(q);
+  if (path === 'vse') return pageList('', q);
+  if (path === 'nastaveni') return pageSettings();
+  const section = Object.keys(SECTIONS).find((k) => SECTIONS[k].path === path);
+  if (section) return pageList(section, q);
+  const add = path.match(/^nova\/(\w+)$/);
+  if (add && Object.hasOwn(SECTIONS, add[1])) return pageForm(add[1]);
+  const m = path.match(/^z\/(\d+)(\/upravit)?$/);
+  const c = m && S.cases.find((x) => x.id === Number(m[1]) && !x.deleted);
+  if (!c) return pageMissing();
+  return m[2] ? pageForm(c.section, c) : pageDetail(c);
+}
+
+let shownHash = null;
+function render() {
+  const keep = shownHash === location.hash ? scrollY : 0;
+  shownHash = location.hash;
+  const [nav, content, q] = route();
+  app.innerHTML = layout(nav, content, q);
+  document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Janajanu CRM`;
+  app.querySelectorAll('[data-src]').forEach(async (img) => { img.src = await photoUrl(img.dataset.src); });
+  scrollTo(0, keep);
+}
+function go(hash) {
+  if (location.hash === hash) render();
+  else location.hash = hash; // překreslí hashchange
+}
+let pendingFlash = null;
+function flash(text, bad = false) {
+  const p = app.querySelector('.flash');
+  if (!p) return;
+  p.className = bad ? 'error' : 'flash';
+  p.classList.add('flash');
+  p.textContent = text;
+  p.hidden = false;
+}
+function onNavigate() {
+  render();
+  if (pendingFlash) flash(pendingFlash);
+  pendingFlash = null;
+}
+
+/* ---------- Akce ---------- */
+
+const text = (f, k) => String(f.get(k) ?? '').trim();
+function whole(f, k, label) {
+  const v = text(f, k).replace(/[\s\u00a0]|Kč|,-$/g, '');
+  if (!v) return null;
+  if (!/^\d{1,8}$/.test(v)) throw new UserError(`${label}: zadejte celé číslo.`);
+  return Number(v);
+}
+function category(f) {
+  const cat = text(f, 'category');
+  if (!CATEGORIES[cat]) throw new UserError('Vyberte kategorii.');
+  return { category: cat, subtype: cat === 'vrata' ? text(f, 'subtype') : '' };
+}
+function supplierFrom(s, f) {
+  if (f.get('supplier') !== 'new') return Number(f.get('supplier')) || 0;
+  const name = text(f, 'supplierNew');
+  if (!name) return 0;
+  const known = s.suppliers.find((x) => CRM.fold(x.name) === CRM.fold(name));
+  if (known) return known.id;
+  s.suppliers.push({ id: CRM.newId(s), name, phone: '', email: '', note: '', active: true });
+  return s.lastId;
+}
+const caseId = () => Number(location.hash.match(/^#\/z\/(\d+)/)?.[1]);
+const onCase = (fn, photos) => change((s, ph) => fn(s, CRM.find(s, caseId()), ph), photos);
+function attach(s, c, item, photos) {
+  for (const [id] of photos) c.photos.push({ id, item, at: today() });
+}
+function dropPhotos(c, ph, test) {
+  c.photos.filter(test).forEach((p) => ph.delete(p.id));
+  c.photos = c.photos.filter((p) => !test(p));
+}
+
+/** Každá akce dostane prvek a data formuláře. Vrácený text se ukáže jako potvrzení. */
+const ACTIONS = {
+  hledat: (el, f) => { go(href('vse', { q: text(f, 'q') })); return null; },
+  filtr: (el, f) => { go(href(el.dataset.path, Object.fromEntries(f))); return null; },
+  async ukazka() { await change((s) => CRM.addSamples(s)); return 'Ukázkové zakázky jsou vložené. Smažete je v Nastavení.'; },
+  async ulozit(el, f) {
+    const id = Number(el.dataset.id);
+    const data = { ...category(f), users: f.getAll('users').map(Number), price: whole(f, 'price', 'Cena') };
+    for (const k of ['customer', 'contact', 'phone', 'email', 'address', 'description', 'receivedOn', 'plannedOn', 'plannedTime']) data[k] = text(f, k);
+    if (!data.customer) throw new UserError('Vyplňte jméno zákazníka nebo firmy.');
+    const c = await change((s) => {
+      const saved = CRM.saveCase(s, id, el.dataset.section, data, text(f, 'number'));
+      const sup = id ? 0 : supplierFrom(s, f);
+      if (sup) saved.purchases.push({ id: CRM.newId(s), supplier: sup, orderedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+      return saved;
+    });
+    pendingFlash = id ? 'Uloženo.' : `${SECTIONS[c.section].one} ${CRM.numberOf(c)} je založená.`;
+    go(`#/z/${c.id}`);
+    return null;
+  },
+  async prevest(el) {
+    const c = await onCase((s, x) => CRM.convert(s, x.id, el.dataset.target));
+    return `Převedeno. Nové číslo je ${CRM.numberOf(c)}.`;
+  },
+  async krok(el, f) {
+    const step = el.dataset.step;
+    const amount = whole(f, 'amount', 'Částka');
+    await onCase((s, c) => {
+      const date = text(f, 'date') || today();
+      CRM.setStep(s, c, step, date);
+      if (step === 'fav') c.invoiceNo = text(f, 'invoiceNo');
+      if (step === 'fap' && text(f, 'invoiceNo')) c.purchases.forEach((p) => { if (!p.invoiceNo) Object.assign(p, { invoiceNo: text(f, 'invoiceNo'), invoiceOn: date }); });
+      if (amount) CRM.addPayment(s, c, { date, amount, method: text(f, 'method') });
+    });
+  },
+  krokpryc: (el) => onCase((s, c) => { CRM.setStep(s, c, el.dataset.step, null); }),
+  zrusit: (el, f) => onCase((s, c) => {
+    c.cancelled = !c.cancelled;
+    CRM.log(s, c, c.cancelled ? `Zrušeno${text(f, 'reason') ? `: ${text(f, 'reason')}` : ''}` : 'Obnoveno');
+  }),
+  async smazat() {
+    const c = await onCase((s, x) => { x.deleted = true; CRM.log(s, x, 'Přesunuto do koše'); return x; });
+    pendingFlash = 'Záznam je v koši. Obnovit ho můžete v Nastavení.';
+    go(href(SECTIONS[c.section].path));
+    return null;
+  },
+  poznamka: (el, f) => onCase((s, c) => { if (text(f, 'text')) CRM.log(s, c, text(f, 'text'), 'poznamka'); }),
+  async produkt(el, f) {
+    const id = Number(el.dataset.item);
+    const data = { ...category(f), name: text(f, 'name'), place: text(f, 'place'), note: text(f, 'note'),
+      width: whole(f, 'width', 'Šířka'), height: whole(f, 'height', 'Výška'), qty: whole(f, 'qty', 'Počet kusů') || 1 };
+    const photos = await readPhotos(el);
+    await onCase((s, c) => {
+      let it = c.items.find((x) => x.id === id);
+      if (id && !it) throw new UserError('Produkt už neexistuje.');
+      if (it) Object.assign(it, data);
+      else c.items.push(it = { id: CRM.newId(s), ...data });
+      attach(s, c, it.id, photos);
+      CRM.log(s, c, `${id ? 'Upraven' : 'Přidán'} produkt: ${data.name || CATEGORIES[data.category]}`);
+    }, photos);
+  },
+  produktpryc: (el) => onCase((s, c, ph) => {
+    const id = Number(el.dataset.item);
+    const it = c.items.find((x) => x.id === id);
+    if (!it) return;
+    dropPhotos(c, ph, (p) => p.item === id);
+    c.items = c.items.filter((x) => x !== it);
+    CRM.log(s, c, `Smazán produkt: ${it.name || CATEGORIES[it.category]}${it.width || it.height ? ` (${mm(it.width)} × ${mm(it.height)})` : ''}`);
+  }),
+  async fotky(el) {
+    const photos = await readPhotos(el);
+    if (photos.length) await onCase((s, c) => { attach(s, c, Number(el.dataset.item), photos); CRM.log(s, c, `Přidané fotky: ${photos.length}`); }, photos);
+  },
+  fotkapryc: (el) => onCase((s, c, ph) => { dropPhotos(c, ph, (p) => p.id === el.dataset.photoId); CRM.log(s, c, 'Smazána fotka'); }),
+  nakup: (el, f) => onCase((s, c) => {
+    const id = Number(el.dataset.row);
+    const data = { supplier: supplierFrom(s, f), orderedOn: text(f, 'orderedOn'), invoiceNo: text(f, 'invoiceNo'), invoiceOn: text(f, 'invoiceOn'), note: text(f, 'note') };
+    if (!data.supplier) throw new UserError('Vyberte dodavatele.');
+    if (data.invoiceNo) data.invoiceOn ||= today();
+    const p = c.purchases.find((x) => x.id === id);
+    if (p) Object.assign(p, data);
+    else c.purchases.push({ id: CRM.newId(s), ...data });
+    CRM.log(s, c, `${p ? 'Upravena' : 'Přidána'} objednávka: ${s.suppliers.find((x) => x.id === data.supplier).name}${data.invoiceNo ? `, FAP ${data.invoiceNo}` : ''}`);
+    CRM.syncPurchases(s, c);
+  }),
+  nakuppryc: (el) => onCase((s, c) => { c.purchases = c.purchases.filter((p) => p.id !== Number(el.dataset.row)); CRM.log(s, c, 'Smazána objednávka u dodavatele'); }),
+  platba: (el, f) => onCase((s, c) => {
+    const amount = whole(f, 'amount', 'Částka');
+    if (!amount) throw new UserError('Vyplňte částku.');
+    const date = text(f, 'date') || today();
+    CRM.addPayment(s, c, { date, amount, method: text(f, 'method'), note: text(f, 'note') });
+    if (c.price && CRM.paid(c) >= c.price && !c.steps.zaplaceno && c.section !== 'poptavka') CRM.setStep(s, c, 'zaplaceno', date);
+  }),
+  platbapryc: (el) => onCase((s, c) => {
+    const p = c.payments.find((x) => x.id === Number(el.dataset.row));
+    if (!p) return;
+    c.payments = c.payments.filter((x) => x !== p);
+    CRM.log(s, c, `Smazána platba ${kc(p.amount)} z ${d(p.date)}`);
+  }),
+  async ja(el, f) { await change((s) => { s.me = Number(f.get('me')); }); return 'Uloženo.'; },
+  async clovek(el, f) {
+    const data = { name: text(f, 'name'), mark: text(f, 'mark').toUpperCase(), color: text(f, 'color'), installer: f.has('installer') };
+    if (!data.name) throw new UserError('Vyplňte jméno.');
+    await change((s) => {
+      const u = s.users.find((x) => x.id === Number(el.dataset.row));
+      if (u && u.id === s.me && !f.has('active')) throw new UserError('Nejdřív nahoře vyberte, že pracuje někdo jiný.');
+      if (u) Object.assign(u, data, { active: f.has('active') });
+      else s.users.push({ id: CRM.newId(s), ...data, active: true });
+    });
+    return 'Uloženo.';
+  },
+  async dodavatel(el, f) {
+    const data = Object.fromEntries(['name', 'phone', 'email', 'note'].map((k) => [k, text(f, k)]));
+    await change((s) => {
+      const id = Number(el.dataset.row);
+      if (!data.name) throw new UserError('Vyplňte název dodavatele.');
+      if (s.suppliers.some((x) => x.id !== id && CRM.fold(x.name) === CRM.fold(data.name))) throw new UserError(`Dodavatel „${data.name}“ už v seznamu je.`);
+      const x = s.suppliers.find((y) => y.id === id);
+      if (x) Object.assign(x, data, { active: f.has('active') });
+      else s.suppliers.push({ id: CRM.newId(s), ...data, active: true });
+    });
+    return 'Uloženo.';
+  },
+  async cisla(el, f) {
+    const last = {};
+    for (const [k, l] of [['zakazka', 'Zakázky'], ['horrman', 'Hörmann'], ['servis', 'Servis']]) last[k] = whole(f, k, l) ?? 0;
+    await change((s) => { s.settings = { last, lastYear: new Date().getFullYear(), yearly: f.has('yearly') }; });
+    return 'Uloženo.';
+  },
+  async obnovit(el) {
+    await change((s) => { const c = s.cases.find((x) => x.id === Number(el.dataset.row)); c.deleted = false; CRM.log(s, c, 'Obnoveno z koše'); });
+    return 'Záznam je obnovený.';
+  },
+  async zaloha() {
+    const st = await store('photos');
+    const [keys, blobs] = await Promise.all([wait(st.getAllKeys()), wait(st.getAll())]);
+    const photos = {};
+    for (const [i, k] of keys.entries()) {
+      photos[k] = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blobs[i]); });
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'janajanu-crm', state: S, photos })], { type: 'application/json' }));
+    a.download = `crm-zaloha-${today()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return 'Záloha se stahuje.';
+  },
+  vybrat: () => { document.getElementById('soubor').click(); return null; },
+  async vymazat() {
+    const tx = (await dbReady).transaction(['state', 'photos'], 'readwrite');
+    tx.objectStore('state').clear();
+    tx.objectStore('photos').clear();
+    await new Promise((ok) => { tx.oncomplete = ok; });
+    await load();
+    otherTabs?.postMessage(1);
+    go('#/');
+    return null;
+  },
+};
+
+async function restore(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch { /* níže */ }
+  if (data?.app !== 'janajanu-crm' || data.state?.version !== 1) throw new UserError('Tohle není záloha z tohoto CRM.');
+  if (!confirm('Nahradit všechna data v tomto prohlížeči obsahem souboru?')) return null;
+  const photos = [];
+  for (const [id, url] of Object.entries(data.photos)) {
+    const bytes = Uint8Array.from(atob(url.split(',')[1]), (ch) => ch.charCodeAt(0));
+    photos.push([id, new Blob([bytes], { type: 'image/jpeg' })]);
+  }
+  await change((s, ph) => {
+    ph.clear();
+    for (const k of Object.keys(s)) delete s[k];
+    Object.assign(s, data.state);
+  }, photos);
+  return 'Data jsou načtená.';
+}
+
+async function run(job, form) {
+  try {
+    const msg = await job();
+    if (msg === null) return;
+    render();
+    if (typeof msg === 'string') flash(msg);
+  } catch (e) {
+    const known = e instanceof UserError;
+    if (!known) console.error(e);
+    const msg = known ? e.message : e?.name === 'QuotaExceededError' ? 'V prohlížeči došlo místo. Smažte nějaké fotky.' : 'Uložení se nepovedlo. Zkuste to prosím znovu.';
+    // Chyba patří k formuláři, aby zůstalo vyplněné, co už člověk napsal.
+    if (form && !form.matches('.addphoto,.search,.filters')) {
+      form.querySelector(':scope > .error')?.remove();
+      form.insertAdjacentHTML('afterbegin', h`<p class="error" role="alert">${msg}</p>`.s);
+      form.firstElementChild.scrollIntoView({ block: 'nearest' });
+    } else flash(msg, true);
+  }
+}
+
+/* ---------- Události ---------- */
+
+const perform = (el, form) => run(() => {
+  if (el.dataset.confirm && !confirm(el.dataset.confirm)) return null;
+  return ACTIONS[el.dataset.do](el, form && new FormData(form));
+}, form);
+
+document.addEventListener('click', (ev) => {
+  const t = ev.target;
+  const opener = t.closest('[data-open]');
+  if (opener) {
+    opener.closest('dialog')?.close();
+    document.getElementById(opener.dataset.open).showModal();
+    return;
+  }
+  if (t.closest('[data-close], dialog .choices a')) t.closest('dialog').close();
+  const button = t.closest('button[data-do]');
+  if (button) perform(button);
+  const photo = t.closest('[data-photo]');
+  if (photo) {
+    ev.preventDefault();
+    const box = document.createElement('dialog');
+    box.id = 'prohlizec';
+    const img = new Image();
+    img.src = photo.firstElementChild.src;
+    img.alt = 'Fotka, kliknutím zavřete';
+    box.append(img);
+    box.addEventListener('click', () => box.close());
+    box.addEventListener('close', () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
+});
+
+document.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  if (!form.dataset.do || form.dataset.busy) return;
+  form.dataset.busy = '1';
+  form.classList.add('busy');
+  await perform(form, form);
+  delete form.dataset.busy;
+  form.classList.remove('busy');
+});
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target;
+  if (el.id === 'soubor' && el.files.length) {
+    run(() => restore(el.files[0]));
+    return;
+  }
+  if (el.matches('[data-supplier]')) {
+    const box = el.closest('form').querySelector('[data-supplier-new]');
+    box.hidden = el.value !== 'new';
+    box.querySelector('input').required = !box.hidden;
+    if (!box.hidden) box.querySelector('input').focus();
+  }
+  const form = el.closest('[data-auto]');
+  if (form && (el.type !== 'file' || el.files.length)) form.requestSubmit();
+});
+
+/* Našeptávání zákazníků, kteří už v CRM jsou */
+document.addEventListener('input', (ev) => {
+  const input = ev.target;
+  if (!input.matches('[data-customer]')) return;
+  const label = input.closest('.f');
+  label.querySelector('.suggestions')?.remove();
+  const q = CRM.fold(input.value.trim());
+  if (q.length < 2) return;
+  const seen = new Map();
+  for (const c of [...S.cases].reverse()) {
+    const key = CRM.fold(c.customer) + c.phone.replace(/\s/g, '');
+    if (!c.deleted && !seen.has(key) && (CRM.fold(c.customer).includes(q) || c.phone.replace(/\s/g, '').includes(q.replace(/\s/g, '')))) seen.set(key, c);
+  }
+  const list = [...seen.values()].slice(0, 6);
+  if (!list.length) return;
+  label.insertAdjacentHTML('beforeend', h`<div class="suggestions">${list.map((c) => h`<button type="button">${c.customer}<small>${[c.phone, c.address].filter(Boolean).join(', ')}</small></button>`)}</div>`.s);
+  label.querySelectorAll('.suggestions button').forEach((b, i) => b.addEventListener('click', () => {
+    for (const k of ['customer', 'contact', 'phone', 'email', 'address']) input.form.elements[k].value = list[i][k];
+    label.querySelector('.suggestions').remove();
+  }));
+});
+document.addEventListener('focusout', (ev) => {
+  const label = ev.target.closest?.('.suggest');
+  if (label && !label.contains(ev.relatedTarget)) setTimeout(() => label.querySelector('.suggestions')?.remove(), 200);
+});
+
+addEventListener('hashchange', () => { if (S) onNavigate(); });
+otherTabs?.addEventListener('message', async () => {
+  await load();
+  // Rozepsaný formulář nepřekreslovat, uloží se stejně nad čerstvými daty.
+  if (!document.querySelector('dialog[open], form.big')) render();
+});
+
+load().then(render).catch((e) => {
+  console.error(e);
+  app.innerHTML = '<main><div class="notice"><h1>Data se nepodařilo otevřít</h1><p>Prohlížeč nepovolil ukládání. Zkuste to mimo anonymní okno.</p></div></main>';
+});
