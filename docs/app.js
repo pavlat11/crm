@@ -647,6 +647,12 @@ const openComplaints = () => CRM.allComplaints(S).filter(({ c, x }) => !CRM.comp
 const openClaims = () => S.cases.filter((c) => c.claim && !c.deleted && !c.cancelled && !c.steps.montaz);
 /** Reklamovat jde, až když je zboží tady. Po montáži i bez odškrtnutého „Dorazilo“. */
 const received = (c, p) => Boolean(p.arrivedOn || c.steps.montaz);
+/** Výrobky, které už dorazily a dají se reklamovat. U reklamace od zákazníka je má zákazník doma. */
+const arrivedItems = (c) => c.items.filter((i) => {
+  const from = c.purchases.find((p) => CRM.itemsOf(c, p).includes(i));
+  return c.steps.montaz || (from ? from.arrivedOn : c.claim || c.steps.dorazilo);
+});
+const canComplain = (c) => c.section !== 'poptavka' && !c.cancelled && (arrivedItems(c).length > 0 || c.purchases.some((p) => received(c, p)));
 const daysSince = (on) => { const n = Math.max(0, Math.round((Date.parse(today()) - Date.parse(on)) / 864e5)); return n === 0 ? 'od dneška' : n === 1 ? '1 den' : `${n} ${n < 5 ? 'dny' : 'dní'}`; };
 /** Reklamace v jednom řádku: co a u koho, osa kroků s daty, co s ní udělat. */
 const claimCard = (path, info, acts) => h`<div class="complaint"><div class="cp-main">${info}</div>
@@ -679,19 +685,19 @@ function claimRow(c) {
         : CRM.toOrder(c) ? h`<button class="btn small primary" data-orders="${c.id}">Objednat díl</button>` : h`<button class="btn small primary" data-delivery="${c.id}">Díl dorazil</button>`}<a class="btn small" href="#/z/${c.id}">Otevřít</a>`);
 }
 /** Vadný výrobek od dodavatele. purchase předvybere dodavatele, u kterého člověk klikl. */
-function openComplaint(id, purchase = 0) {
+function openComplaint(id, purchase = 0, pick = 0) {
   const c = CRM.find(S, id);
   const p = c.purchases.find((x) => x.id === purchase);
-  const waiting = c.purchases.filter((x) => !received(c, x)).flatMap((x) => CRM.itemsOf(c, x));
-  const items = p ? CRM.itemsOf(c, p) : c.items.filter((i) => !waiting.includes(i));
+  const items = p ? CRM.itemsOf(c, p) : arrivedItems(c);
   // Dodavatele známe z objednávky. Ptáme se jen u zboží, které žádného nemá.
   const groups = new Map();
   for (const i of items) { const sup = CRM.sourceOf(S, c, i).supplier; groups.set(sup, [...(groups.get(sup) ?? []), i]); }
   const only = items.length === 1;
   const row = (i) => {
+    const on = only || i.id === pick;
     const open = c.complaints.some((x) => x.item === i.id && !x.solvedOn);
-    return h`<div class="claim" data-item="${i.id}"><label class="check"><input type="checkbox" name="item" value="${i.id}" data-claim ${only ? 'checked' : ''}><span>${[i.name || CATEGORIES[i.category], i.place, i.width || i.height ? `${num(i.width)} × ${num(i.height)}` : ''].filter(Boolean).join(', ')}${open ? h` <small>už se reklamuje</small>` : ''}</span></label>
-      <div class="claimbody"><label class="f"><span>Popis závady</span><textarea name="text${i.id}" rows="2" required maxlength="2000" ${only ? '' : 'disabled'}></textarea></label>
+    return h`<div class="claim" data-item="${i.id}"><label class="check"><input type="checkbox" name="item" value="${i.id}" data-claim ${on ? 'checked' : ''}><span>${[i.name || CATEGORIES[i.category], i.place, i.width || i.height ? `${num(i.width)} × ${num(i.height)}` : ''].filter(Boolean).join(', ')}${open ? h` <small>už se reklamuje</small>` : ''}</span></label>
+      <div class="claimbody"><label class="f"><span>Popis závady</span><textarea name="text${i.id}" rows="2" required maxlength="2000" ${on ? '' : 'disabled'}></textarea></label>
       <label class="f"><span>Fotky závady (nepovinné)</span><input type="file" accept="image/*" multiple></label></div></div>`;
   };
   const known = p?.supplier || (groups.size === 1 ? [...groups.keys()][0] : 0);
@@ -730,8 +736,8 @@ function pageComplaints() {
   const past = S.cases.filter((c) => c.claim && !c.deleted && !claims.includes(c)).sort((a, b) => (b.steps.montaz ?? '').localeCompare(a.steps.montaz ?? ''));
   const list = (rows) => h`<section class="card claimlist">${rows}</section>`;
   return ['reklamace', h`<div class="head"><h1>Reklamace <small>${open.length + claims.length}</small></h1></div>
-    <h2>U dodavatelů <small>${open.length || ''}</small></h2>${open.length ? list(open.map((y) => complaintRow(y, true))) : h`<p class="empty">Žádná otevřená reklamace. Založíte ji v zakázce na záložce Objednávky tlačítkem Reklamovat, jakmile zboží dorazí.</p>`}
-    <h2>Od zákazníků <small>${claims.length || ''}</small></h2>${claims.length ? list(claims.map(claimRow)) : h`<p class="empty">Žádná otevřená reklamace. Založíte ji u hotové zakázky tlačítkem Reklamace.</p>`}
+    <h2>U dodavatelů <small>${open.length || ''}</small></h2>${open.length ? list(open.map((y) => complaintRow(y, true))) : h`<p class="empty">Žádná otevřená reklamace. Založíte ji v zakázce tlačítkem Reklamovat, jakmile zboží dorazí.</p>`}
+    <h2>Od zákazníků <small>${claims.length || ''}</small></h2>${claims.length ? list(claims.map(claimRow)) : h`<p class="empty">Žádná otevřená reklamace. Založíte ji u hotové zakázky tlačítkem Reklamovat.</p>`}
     ${done.length + past.length ? h`<details class="gap"><summary>Vyřešené (${done.length + past.length})</summary>${done.length ? h`<h2>U dodavatelů</h2>${list(done.slice(0, 60).map((y) => complaintRow(y, true)))}` : ''}${past.length ? h`<h2>Od zákazníků</h2>${list(past.slice(0, 60).map(claimRow))}` : ''}</details>` : ''}`];
 }
 
@@ -984,7 +990,7 @@ const paramsText = (it) => Object.entries(it.params).map(([k, v]) => `${k}: ${v}
 const itemRow = (c, it, n) => h`<article class="item"><span class="pos">${n + 1}</span>
   <div class="name"><b>${it.name || CATEGORIES[it.category]}</b>${it.place ? h`<small>${it.place}</small>` : ''}${catLabel(it) !== catLabel(c) ? h`<small>${catLabel(it)}</small>` : ''}${it.supplier && c.purchases.length > 1 ? h`<small><b>${supplierName(it.supplier)}</b></small>` : ''}${paramsText(it) ? h`<small>${paramsText(it)}</small>` : ''}${it.note ? h`<small class="note">${it.note}</small>` : ''}</div>
   <span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : '–'}</span><span class="num2">${it.qty} ks</span>
-  ${photosHtml(c, it.id)}<button class="edit" data-open="produkt-${it.id}" aria-label="Upravit produkt ${n + 1}" title="Upravit">${icon('upravit')}</button></article>${itemForm(c, it)}`;
+  ${photosHtml(c, it.id)}<div class="iacts">${c.complaints.some((x) => x.item === it.id && !x.solvedOn) ? h`<span class="pill part">Reklamuje se</span>` : canComplain(c) && arrivedItems(c).includes(it) ? h`<button class="btn small" data-complain="${c.id}" data-pick="${it.id}" aria-label="Reklamovat produkt ${n + 1}">Reklamovat</button>` : ''}<button class="edit" data-open="produkt-${it.id}" aria-label="Upravit produkt ${n + 1}" title="Upravit">${icon('upravit')}</button></div></article>${itemForm(c, it)}`;
 
 const itemForm = (c, it) => h`<dialog id="produkt-${it?.id ?? 'novy'}" class="wide"><form data-do="produkt" data-item="${it?.id ?? ''}">
   <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>${categoryFields(it?.category ?? c.category, it?.subtype ?? c.subtype)}
@@ -1078,7 +1084,7 @@ function pageDetail(c) {
     <div class="actions">${!job && !c.cancelled ? h`<button class="btn primary" data-open="prevest">${icon('sipka')}Převést na zakázku</button>` : ''}
       ${repair ? serviceButtons(c) : job && next ? h`<button class="btn primary" ${next === 'objednano' ? h`data-orders="${c.id}"` : stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : h`${icon('check')}${steps[next]}`}</button>` : ''}
       ${job && !repair && !c.cancelled && next !== 'objednano' && CRM.toOrder(c) ? h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat zbývající</button>` : ''}
-      ${job && !c.cancelled && c.steps.montaz ? h`<button class="btn" data-open="druhreklamace">Reklamace</button>` : ''}${repair && c.claim && !c.cancelled && !c.steps.montaz && !c.complaints.length ? h`<button class="btn" data-complain="${c.id}">Reklamovat u dodavatele</button>` : ''}
+      ${job && !c.cancelled && c.steps.montaz ? h`<button class="btn" data-open="druhreklamace">Reklamovat</button>` : canComplain(c) ? h`<button class="btn" data-complain="${c.id}">Reklamovat</button>` : ''}
       <a class="btn" href="#/z/${c.id}/upravit">Upravit</a><button class="btn" data-open="dalsi">Další</button></div></div>
     <ol class="flow ${repair ? 'repair' : ''}">${repair ? serviceFlow(c) : map(steps, (k, l) => { const some = CRM.partial(c, k); const on = c.steps[k] && !some; return h`<li class="${some ? 'part' : on ? 'on' : k === next ? 'next' : ''}"><button ${stepOpener(c, k)} ${c.cancelled ? 'disabled' : ''} title="${some ? `${l}: ${some}` : l}"><b>${on ? icon('check') : ''}${SHORT[k] ?? l}</b><small>${some ? `Zatím ${some}` : on ? d(c.steps[k]) : k === next ? 'Další krok' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : ''}</small></button></li>`; })}</ol></header>
   ${repair ? '' : map(steps, (k, l) => (['termin', 'objednano', 'dorazilo'].includes(k) ? '' : stepDialog(c, k, l)))}
@@ -1918,8 +1924,8 @@ document.addEventListener('click', (ev) => {
   const vendor = t.closest('[data-complain], [data-claimmail], [data-verdict]');
   if (vendor) {
     vendor.closest('dialog')?.close();
-    const { complain, claimmail, verdict, row, purchase } = vendor.dataset;
-    if (complain) openComplaint(Number(complain), Number(purchase) || 0);
+    const { complain, claimmail, verdict, row, purchase, pick } = vendor.dataset;
+    if (complain) openComplaint(Number(complain), Number(purchase) || 0, Number(pick) || 0);
     else if (claimmail) openClaimMail(Number(row), Number(claimmail));
     else openVerdict(Number(row), Number(verdict));
     return;

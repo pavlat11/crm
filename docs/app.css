@@ -117,7 +117,7 @@ main>h2{margin:18px 0 8px;font-size:15px}
 .events li{padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}.events .poznamka{background:#fff8e6;margin:0 -12px;padding:8px 12px;border-radius:6px}
 
 /* Produkty: jeden řádek na výrobek */
-.goodshead,.item{display:grid;grid-template-columns:26px minmax(0,1fr) 112px 44px 164px 40px;gap:14px;align-items:center;margin:0 -20px;padding:8px 20px}
+.goodshead,.item{display:grid;grid-template-columns:26px minmax(0,1fr) 96px 40px 96px 158px;gap:12px;align-items:center;margin:0 -20px;padding:8px 20px}
 .goodshead{padding:7px 20px;background:var(--bg);border-block:1px solid var(--line);font-size:13px;font-weight:650;color:var(--soft)}
 .item+.item,.item+dialog+.item{border-top:1px solid var(--line)}.item:hover{background:var(--hover)}
 .pos{color:var(--soft);font-weight:650}.item .name b{font-weight:650}.item .name small{display:block}.item .name .note{color:var(--ink)}
@@ -240,3 +240,6 @@ body{padding:0 0 calc(70px + env(safe-area-inset-bottom))}
 .axis li:not(:last-child)::after{content:"";position:absolute;left:20px;right:0;top:9px;height:2px;background:var(--edge)}.axis .on b,.axis .next b,.axis .bad b{color:var(--ink)}.axis .on i{background:var(--done);border-color:var(--done)}.axis li.on:not(:last-child)::after{background:var(--done)}.axis .bad i{background:var(--bad);border-color:var(--bad)}.axis .bad b{color:var(--bad)}.axis .next i{border-color:var(--info);box-shadow:0 0 0 3px var(--infobg);background:radial-gradient(var(--info) 0 4px,#fff 5px)}
 @media(max-width:760px){.complaint{flex-direction:column}.complaint>*{flex:none!important;width:100%;align-self:stretch!important}.axis li{font-size:12.5px}}
 .complaints .cp-acts{flex:1 0 100%}.cp-acts .link{margin:0 6px;padding:6px 0}
+.iacts{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+@media(max-width:760px){.iacts{display:contents}.iacts>:not(.edit){grid-column:2/-1;justify-self:start}}
+.iacts .pill{flex:none;max-width:none}.iacts .edit{flex:none}
