@@ -177,6 +177,8 @@
       c.snooze ??= {};
     }
     s.absences ??= [];
+    s.events ??= [];
+    s.eventNo ??= 0; // pořadí zápisů ve stejné minutě
     s.invoicesLinked = s.ordersLinked = s.visitsLinked = s.serviceSimple = true;
     return s;
   }
@@ -234,7 +236,113 @@
 
   function log(s, c, text, kind = 'zmena') {
     const n = new Date();
-    c.events.unshift({ user: s.me, kind, text, at: `${iso(n)} ${pad(n.getHours())}:${pad(n.getMinutes())}` });
+    c.events.unshift({ user: s.me, kind, text, at: `${iso(n)} ${pad(n.getHours())}:${pad(n.getMinutes())}`, n: ++s.eventNo });
+  }
+
+  /* ---------- Historie změn ---------- */
+
+  const NO = '–';
+  const cut = (t) => { const x = String(t).replace(/[ \n\r\t]+/g, ' ').trim(); return x.length > 90 ? `${x.slice(0, 90)}…` : x; };
+  /** Rozdíly dvou podob jednoho záznamu jako [co, dřív, teď]. */
+  function differences(s, a, b) {
+    const out = [];
+    const put = (label, x, y) => { const [p, q] = [cut(x ?? ''), cut(y ?? '')]; if (p !== q) out.push([label, p || NO, q || NO]); };
+    const names = (list) => list.map((id) => s.users.find((u) => u.id === id)?.name).filter(Boolean).join(', ');
+    const supplier = (id) => s.suppliers.find((x) => x.id === id)?.name ?? '';
+    const kind = (x) => CATEGORIES[x.category] + (x.subtype ? `, ${SUBTYPES[x.subtype].toLowerCase()}` : '');
+    const when = (x) => (x.plannedOn ? `${d(x.plannedOn)}${x.plannedTime ? ` ${x.plannedTime}` : ''}` : '');
+    if (a.section === b.section) put('Číslo', numberOf(a), numberOf(b));
+    for (const [k, label] of [['customer', 'Zákazník'], ['contact', 'Kontaktní osoba'], ['phone', 'Telefon'], ['email', 'E-mail'], ['address', 'Adresa'], ['description', 'Popis'], ['invoiceNo', 'Naše faktura']]) put(label, a[k], b[k]);
+    put('Kategorie', kind(a), kind(b));
+    for (const [k, label] of [['receivedOn', 'Přijato'], ['invoiceDue', 'Splatnost']]) put(label, d(a[k]), d(b[k]));
+    put('Termín', when(a), when(b));
+    put('Délka', a.plannedHours ? `${a.plannedHours} h` : '', b.plannedHours ? `${b.plannedHours} h` : '');
+    put('Montéři', names(a.users), names(b.users));
+    put('Cena', a.price === null ? '' : kc(a.price), b.price === null ? '' : kc(b.price));
+    put('Platba', a.free ? 'Bez placení' : PAYS[a.pay], b.free ? 'Bez placení' : PAYS[b.pay]);
+    const labels = { ...STEPS.poptavka, ...JOB_STEPS, ...STEPS[b.section] };
+    for (const [k, label] of Object.entries(labels)) if (k !== 'termin' && a.steps[k]) put(label, d(a.steps[k]), b.steps[k] ? d(b.steps[k]) : 'zrušeno');
+    for (const i of b.items) {
+      const was = a.items.find((x) => x.id === i.id);
+      if (!was) continue;
+      const name = i.name || CATEGORIES[i.category];
+      put(`${name}, název`, was.name, i.name);
+      for (const [k, label] of [['place', 'pozice'], ['width', 'šířka'], ['height', 'výška'], ['qty', 'kusů'], ['note', 'poznámka']]) put(`${name}, ${label}`, was[k], i[k]);
+      for (const k of new Set([...Object.keys(was.params ?? {}), ...Object.keys(i.params ?? {})])) put(`${name}, ${k.toLowerCase()}`, was.params?.[k], i.params?.[k]);
+      put(`${name}, dodavatel`, supplier(was.supplier), supplier(i.supplier));
+    }
+    for (const p of b.purchases) {
+      const was = a.purchases.find((x) => x.id === p.id);
+      if (!was) continue;
+      for (const [k, label] of [['orderedOn', 'objednáno'], ['dueOn', 'slíbeno'], ['arrivedOn', 'dorazilo'], ['invoiceOn', 'datum faktury']]) put(`${supplier(p.supplier)}, ${label}`, d(was[k]), d(p[k]));
+      put(`${supplier(p.supplier)}, číslo faktury`, was.invoiceNo, p.invoiceNo);
+      put(`${supplier(p.supplier)}, poznámka`, was.note, p.note);
+    }
+    return out;
+  }
+  /** Zápis mimo zakázky: lidé, dodavatelé, volno a nastavení. */
+  function logShared(s, text, detail = []) {
+    const n = new Date();
+    s.events.unshift({ user: s.me, kind: 'zmena', text, detail, at: `${iso(n)} ${pad(n.getHours())}:${pad(n.getMinutes())}`, n: ++s.eventNo });
+  }
+  /** Porovná stav před změnou a po ní. Doplní „dřív → teď“ a zapíše i to, co akce sama nezapsala. */
+  function audit(old, s) {
+    const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    const before = new Map(old.cases.map((c) => [c.id, c]));
+    for (const c of s.cases) {
+      const a = before.get(c.id);
+      if (!a || same(a, c)) continue;
+      const diff = differences(s, a, c);
+      let fresh = c.events.slice(0, c.events.length - a.events.length);
+      if (!fresh.length) {
+        const later = Object.keys(c.snooze).find((k) => c.snooze[k] !== a.snooze[k]);
+        if (!diff.length && !later) {
+          const [x, y] = [a, c].map(({ snooze, ...rest }) => rest);
+          if (same(x, y)) continue;
+        }
+        log(s, c, later && !diff.length ? `Připomínka odložená do ${d(c.snooze[later])}` : 'Upraveny údaje');
+        fresh = [c.events[0]];
+      }
+      // Co už je v textu zápisu, se neopakuje.
+      const said = fold(fresh.map((e) => e.text).join(' '));
+      const detail = diff.filter(([, x, y]) => x !== NO || !said.includes(fold(y)));
+      if (detail.length) (fresh.find((e) => e.kind !== 'poznamka') ?? fresh[0]).detail = detail;
+    }
+    const lists = [['users', 'člověk', (u) => u.name], ['suppliers', 'dodavatel', (x) => x.name],
+      ['absences', 'volno', (a) => `${s.users.find((u) => u.id === a.user)?.name}, ${AWAY[a.kind].toLowerCase()} ${d(a.from)}${a.to === a.from ? '' : ` až ${d(a.to)}`}`]];
+    const WORDS = { name: 'Jméno', phone: 'Telefon', email: 'E-mail', note: 'Poznámka', mark: 'Písmeno', color: 'Barva', installer: 'Montér', active: 'Aktivní' };
+    const show = (v) => (v === true ? 'ano' : v === false ? 'ne' : v || NO);
+    for (const [key, word, name] of lists) {
+      for (const x of s[key]) {
+        const a = old[key].find((y) => y.id === x.id);
+        if (!a) logShared(s, `Přidáno: ${word} ${name(x)}`);
+        else if (!same(a, x)) logShared(s, `Upraveno: ${word} ${name(x)}`, Object.keys(WORDS).filter((k) => a[k] !== x[k]).map((k) => [WORDS[k], show(a[k]), show(x[k])]));
+      }
+      for (const a of old[key]) if (!s[key].some((x) => x.id === a.id)) logShared(s, `Zrušeno: ${word} ${name(a)}`);
+    }
+    const [m, n] = [old.settings, s.settings];
+    const DAYS = { ozvat: 'Poptávka bez odezvy', beznabidky: 'Chybí nabídka', nabidka: 'Nabídka bez odpovědi', objednat: 'Neobjednáno', dodani: 'Zboží nedorazilo', termin: 'Chybí termín', fakturovat: 'Nevyfakturováno', splatnost: 'Splatnost faktury', reklamace: 'Reklamace bez odpovědi' };
+    const days = Object.keys(DAYS).filter((k) => m.watch[k] !== n.watch[k]).map((k) => [DAYS[k], `${m.watch[k]} dnů`, `${n.watch[k]} dnů`]);
+    if (m.hours !== n.hours) days.push(['Obvyklá délka zakázky', `${m.hours} h`, `${n.hours} h`]);
+    if (days.length) logShared(s, 'Nastavení: hlídání a kalendář', days);
+    if (m.signature !== n.signature) logShared(s, 'Nastavení: podpis e-mailů', [['Podpis', cut(m.signature) || NO, cut(n.signature) || NO]]);
+    for (const k of Object.keys(MAILS)) if (!same(m.mails[k], n.mails[k])) logShared(s, `Nastavení: text e-mailu ${MAILS[k][0]}${n.mails[k] ? '' : ', vrácen původní'}`);
+    for (const x of n.forms) {
+      const a = m.forms.find((y) => y.id === x.id);
+      if (!a || !same(a, x)) logShared(s, `Nastavení: ${a ? 'upraveno' : 'přidáno'}, co se zaměřuje u ${x.name}`);
+    }
+    for (const a of m.forms) if (!n.forms.some((x) => x.id === a.id)) logShared(s, `Nastavení: smazáno, co se zaměřuje u ${a.name}`);
+    if (!same([m.last, m.yearly], [n.last, n.yearly])) logShared(s, 'Nastavení: číslování');
+    if (old.me !== s.me) logShared(s, `S CRM teď pracuje ${s.users.find((u) => u.id === s.me)?.name}`);
+  }
+  /** Celá historie od nejnovějšího: { e, c }, u nastavení je c prázdné. f: kdo, od, do, sekce, q. */
+  function history(s, f = {}) {
+    const words = wordsOf(f.q);
+    const all = [...s.cases.flatMap((c) => c.events.map((e) => ({ e, c }))), ...s.events.map((e) => ({ e, c: null }))];
+    return all.filter(({ e, c }) => (!f.kdo || e.user === Number(f.kdo)) && (!f.od || e.at.slice(0, 10) >= f.od) && (!f.do || e.at.slice(0, 10) <= f.do)
+      && (!f.sekce || (c ? c.section === f.sekce : f.sekce === 'nastaveni'))
+      && (!words.length || ((t) => words.every((w) => t.includes(w)))(fold([e.text, ...(e.detail ?? []).flat(), c ? `${numberOf(c)} ${c.customer}` : ''].join(' ')))))
+      .sort((a, b) => b.e.at.localeCompare(a.e.at) || (b.e.n ?? 0) - (a.e.n ?? 0));
   }
 
   /** Založí nebo upraví záznam. Prázdné číslo znamená přidělit další volné. */
@@ -1179,10 +1287,13 @@
     unfinished(s, half, 0, 'chybí jedna krycí lišta');
     const repair = fresh.find((c) => c.section === 'servis' && !c.steps.montaz && c.plannedOn > today());
     if (repair) planVisit(s, repair, 'novy', { date: workday(repair.plannedOn), time: '13:00' });
+    // V historii ať je vidět víc lidí: práci na místě dělá montér, zbytek kancelář.
+    const office = s.users.find((u) => !u.installer)?.id ?? s.me;
+    for (const c of s.cases.slice(first)) for (const e of c.events) e.user = c.users.length && /^(Zaměřeno|Namontováno|Vyřešeno|Čeká na díl|Nedokončeno)/.test(e.text) ? c.users[0] : office;
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,

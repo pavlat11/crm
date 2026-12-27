@@ -567,3 +567,35 @@ test('reklamace u dodavatele', () => {
   for (let i = 0; i < 3; i++) M.undoComplaint(s, n, y.id);
   eq(n.complaints, []);
 });
+
+test('historie: kdo, co a dřív → teď', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka', { phone: '601000001' });
+  c.items.push({ id: 900, category: 'vrata', subtype: '', name: 'Vrata', place: '', width: 2500, height: 2000, qty: 1, note: '', supplier: 0, form: 0, params: {} });
+  const step = (fn) => { const old = structuredClone(s); fn(); M.audit(old, s); };
+  s.me = s.users[1].id;
+  step(() => M.saveCase(s, c.id, 'zakazka', { phone: '601000002', price: 5000 }));
+  eq([c.events[0].user, c.events[0].text, c.events[0].detail], [s.users[1].id, 'Upraveny údaje', [['Telefon', '601000001', '601000002'], ['Cena', '–', M.kc(5000)]]]);
+  // Změna, kterou akce sama nezapíše.
+  step(() => { c.items[0].width = 2600; });
+  eq(c.events[0].detail, [['Vrata, šířka', '2500', '2600']]);
+  const n = c.events.length;
+  step(() => {});
+  eq(c.events.length, n);
+  step(() => M.plan(s, c, { date: M.today(2), time: '08:00' }));
+  eq(c.events[0].detail, undefined); // první termín je už v textu
+  step(() => M.plan(s, c, { date: M.today(3), time: '08:00' }));
+  eq(c.events[0].detail, [['Termín', `${M.d(M.today(2))} 08:00`, `${M.d(M.today(3))} 08:00`]]);
+  step(() => M.setStep(s, c, 'objednano', M.today()));
+  step(() => M.setStep(s, c, 'objednano', null));
+  eq([c.events[0].text, c.events[0].detail], ['Zrušen krok: Objednáno', [['Objednáno', M.d(M.today()), 'zrušeno']]]);
+  step(() => { c.snooze.termin = M.today(7); });
+  eq(c.events[0].text, `Připomínka odložená do ${M.d(M.today(7))}`);
+  step(() => { s.suppliers[0].email = 'a@example.com'; s.settings.watch.ozvat = 5; s.absences.push({ id: 901, user: s.users[2].id, kind: 'nemoc', from: M.today(), to: M.today() }); });
+  eq(s.events.length, 3);
+  step(() => { s.absences = []; });
+  eq(s.events[0].text.startsWith('Zrušeno: volno'), true);
+  step(() => { c.deleted = true; M.log(s, c, 'Přesunuto do koše'); });
+  eq(M.history(s, { sekce: 'zakazka' })[0].e.text, 'Přesunuto do koše');
+  eq([M.history(s, { kdo: s.users[0].id }).length, M.history(s, { sekce: 'nastaveni' }).length, M.history(s, { q: 'sirka 2600' }).length, M.history(s, { do: M.today(-1) }).length], [1, 4, 1, 0]);
+});

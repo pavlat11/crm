@@ -26,9 +26,11 @@ async function change(fn, photos = []) {
   const done = new Promise((ok, fail) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => fail(tx.error ?? new Error('Uložení se nepovedlo')); });
   done.catch(() => {});
   const fresh = CRM.upgrade(await wait(tx.objectStore('state').get('crm')) ?? CRM.emptyState());
+  const before = structuredClone(fresh);
   let result;
   try {
     result = fn(fresh, tx.objectStore('photos'));
+    CRM.audit(before, fresh);
   } catch (e) {
     tx.abort();
     throw e;
@@ -116,6 +118,7 @@ PATHS.zakaznici = '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-4 3-6 6
 PATHS.vyrizene = '<path d="M3 4h18v5H3zM5 9v11h14V9M9 14.500l2 2 4-4"/>';
 PATHS.faktura = '<path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3"/>';
 PATHS.reklamace = '<path d="M4 9h12a4 4 0 0 1 0 8h-5M8 5 4 9l4 4"/>';
+PATHS.historie = '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>';
 PATHS.metr = '<path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/>';
 PATHS.navigace = '<path d="m4 11 16-7-7 16-2-7z"/>';
 PATHS.zvonek = '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>';
@@ -189,13 +192,14 @@ function layout(nav, content, q = '') {
       <a class="desk" href="#/faktury" ${cur('faktury')}>${icon('faktura')}Faktury dodavatelů</a>
       <a class="desk" href="#/reklamace" ${cur('reklamace')}>${icon('reklamace')}<span>Reklamace</span><span class="count" title="Otevřené">${openComplaints().length + openClaims().length || ''}</span></a>
       <a class="desk" href="#/zakaznici" ${cur('zakaznici')}>${icon('zakaznici')}Zákazníci</a>
-      <a class="mob" href="#" data-open="vice" ${['horrman', 'vyrizene', 'faktury', 'reklamace', 'zakaznici', 'nastaveni'].includes(nav) ? raw('aria-current="page"') : ''}>${icon('vic')}Více</a></nav>
+      <a class="desk" href="#/historie" ${cur('historie')}>${icon('historie')}Historie</a>
+      <a class="mob" href="#" data-open="vice" ${['horrman', 'vyrizene', 'faktury', 'reklamace', 'zakaznici', 'historie', 'nastaveni'].includes(nav) ? raw('aria-current="page"') : ''}>${icon('vic')}Více</a></nav>
     <a class="gear desk" href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}<span>Nastavení</span></a></header>
   <div class="top"><form class="search" data-do="hledat" role="search">${icon('hledat')}<input type="search" name="q" value="${q}" placeholder="Hledat ve všem: jméno, poznámka, produkt, faktura…" aria-label="Hledat ve všech záznamech"></form>
     ${direct ? h`<a class="btn primary" href="#/nova/${nav}" aria-label="${SECTIONS[nav].add}">${icon('plus')}<span>${SECTIONS[nav].add}</span></a>`
     : h`<button class="btn primary" data-open="novy" aria-label="Nový záznam">${icon('plus')}<span>Nový záznam</span></button>`}</div>
   <dialog id="novy"><h2>Co chcete založit?</h2><div class="choices">${map(SECTIONS, (k, s) => h`<a href="#/nova/${k}">${icon(k)}${s.one}</a>`)}</div>${closeBtn}</dialog>
-  <dialog id="vice"><h2>Více</h2><div class="choices"><a href="#/hormann">${icon('horrman')}Zakázky Hörmann</a><a href="#/vyrizene">${icon('vyrizene')}Vyřízené</a><a href="#/faktury">${icon('faktura')}Faktury dodavatelů</a><a href="#/reklamace">${icon('reklamace')}Reklamace</a><a href="#/zakaznici">${icon('zakaznici')}Zákazníci</a><a href="#/nastaveni">${icon('upravit')}Nastavení</a></div>${closeBtn}</dialog>
+  <dialog id="vice"><h2>Více</h2><div class="choices"><a href="#/hormann">${icon('horrman')}Zakázky Hörmann</a><a href="#/vyrizene">${icon('vyrizene')}Vyřízené</a><a href="#/faktury">${icon('faktura')}Faktury dodavatelů</a><a href="#/reklamace">${icon('reklamace')}Reklamace</a><a href="#/zakaznici">${icon('zakaznici')}Zákazníci</a><a href="#/historie">${icon('historie')}Historie</a><a href="#/nastaveni">${icon('upravit')}Nastavení</a></div>${closeBtn}</dialog>
   <main><p class="flash" role="status" hidden></p>${content}</main>`;
 }
 
@@ -702,6 +706,30 @@ function pageComplaints() {
     ${past.length ? h`<details class="gap"><summary>Vyřízené (${past.length})</summary>${table(past, null)}</details>` : ''}`];
 }
 
+/* ---------- Historie ---------- */
+
+const changes = (e, words = []) => (e.detail?.length ? h`<ul class="diff">${e.detail.map(([what, was, now]) => h`<li><span>${mark(what, words)}:</span> <del>${mark(was, words)}</del> → <b>${mark(now, words)}</b></li>`)}</ul>` : '');
+/** Kdo, kdy a co změnil, napříč všemi záznamy. */
+function pageHistory(q) {
+  const list = CRM.history(S, q);
+  const shown = list.slice(0, Number(q.pocet) || 100);
+  const words = CRM.wordsOf(q.q);
+  const days = [...new Set(shown.map(({ e }) => e.at.slice(0, 10)))];
+  const who = (id) => S.users.find((u) => u.id === id);
+  return ['historie', h`<div class="head"><h1>Historie <small>${list.length}</small></h1></div>
+    <form class="filters" data-do="filtr" data-path="historie" data-auto>
+      <select name="kdo" aria-label="Kdo" class="${q.kdo ? 'set' : ''}"><option value="">Všichni lidé</option>${options(S.users.map((u) => [u.id, u.name]), q.kdo)}</select>
+      <select name="sekce" aria-label="Sekce" class="${q.sekce ? 'set' : ''}"><option value="">Všechny sekce</option>${options([...map(SECTIONS, (k, x) => [k, x.label]), ['nastaveni', 'Nastavení, lidé a volno']], q.sekce)}</select>
+      <label class="range">od <input type="date" name="od" value="${q.od}"></label><label class="range">do <input type="date" name="do" value="${q.do}"></label>
+      <input type="search" name="q" value="${q.q}" placeholder="Hledat v historii" aria-label="Hledat v historii">
+      ${q.kdo || q.sekce || q.od || q.do || q.q ? h`<a class="link" href="#/historie">Zrušit filtry</a>` : ''}</form>
+    ${shown.length ? days.map((day) => h`<h2>${dayName(day)}</h2><section class="card hist">${shown.filter(({ e }) => e.at.startsWith(day)).map(({ e, c }) => h`<div class="hrow"><time>${e.at.slice(11)}</time><span class="hwho">${who(e.user) ? h`${badge(who(e.user))}<span>${who(e.user).name}</span>` : ''}</span>
+      <span class="hcase">${!c ? h`<span class="none">Nastavení</span>` : c.deleted ? h`<span class="none">${CRM.numberOf(c)} ${mark(c.customer, words)}, v koši</span>` : h`<a href="#/z/${c.id}">${mark(CRM.numberOf(c), words)} ${mark(c.customer, words)}</a>`}</span>
+      <div><p class="text">${e.kind === 'poznamka' ? h`<b>Poznámka:</b> ` : ''}${mark(e.text, words)}</p>${changes(e, words)}</div></div>`)}</section>`) : h`<p class="empty">Tomuto výběru nic neodpovídá.</p>`}
+    ${list.length > shown.length ? h`<p class="pager"><a class="btn" href="${href('historie', { ...q, pocet: shown.length + 100 })}">Zobrazit starší</a></p>` : ''}
+    <p class="legend"><small>Zatím se nikdo nepřihlašuje. Jako autor se zapisuje ten, kdo je vybraný v <a href="#/nastaveni">Nastavení</a>.</small></p>`];
+}
+
 /* ---------- Zaměření ---------- */
 
 const measured = (c) => c.items.filter((i) => !CRM.missing(S, i).length).length;
@@ -1007,7 +1035,7 @@ function pageDetail(c) {
       <p class="other">Objednáváte něco, co není v produktech? <button class="link" data-open="nakup-novy">Zapsat objednávku bez produktu</button></p>${purchaseForm(c)}`],
     fotky: ['Fotky', loose, h`${[['pred', 'Před'], ['po', 'Po'], ['', 'Ostatní']].map(([k, l]) => h`<div class="phase"><b>${l}</b>${photosHtml(c, 0, k)}</div>`)}`],
     historie: ['Poznámky a historie', notes.length, h`<form class="notebox" data-do="poznamka"><textarea name="text" rows="2" required maxlength="3000" aria-label="Nová poznámka" placeholder="Napište poznámku pro ostatní"></textarea><button class="btn">Přidat</button></form>
-      <ul class="events">${c.events.map((ev) => h`<li class="${ev.kind}"><p class="text">${ev.text}</p><small>${userName(ev.user)}, ${d(ev.at)} ${ev.at.slice(11)}</small></li>`)}</ul>`],
+      <ul class="events">${c.events.map((ev) => h`<li class="${ev.kind}"><p class="text">${ev.text}</p>${changes(ev)}<small>${userName(ev.user)}, ${d(ev.at)} ${ev.at.slice(11)}</small></li>`)}</ul>`],
   };
   const closed = Boolean(CRM.closedOn(c));
   const visits = CRM.visits(c);
@@ -1121,6 +1149,7 @@ function route() {
   if (path === 'den') return pageDay(q);
   if (path === 'kalendar') return pageCalendar(q);
   if (path === 'faktury') return pageInvoices(q);
+  if (path === 'historie') return pageHistory(q);
   if (path === 'reklamace') return pageComplaints();
   const measure = path.match(/^zamerit\/(\d+)(?:\/(\d+|novy))?$/);
   if (measure) {
@@ -1243,9 +1272,9 @@ const ACTIONS = {
   zobrazeni(el) { localStorage.setItem(viewKey, el.dataset.view); },
   hledat: (el, f) => { clearTimeout(typing); go(href('vse', { q: text(f, 'q') })); return null; },
   filtr: (el, f) => { clearTimeout(typing); go(href(el.dataset.path, Object.fromEntries(f))); return null; },
-  async ukazka() { await change((s) => CRM.addSamples(s)); pendingFlash = 'Ukázková data jsou vložená. Smažete je v Nastavení tlačítkem „Smazat vše“.'; go('#/?kdo=vsichni'); return null; },
+  async ukazka() { await change((s) => { CRM.addSamples(s); CRM.logShared(s, 'Vložena ukázková data'); }); pendingFlash = 'Ukázková data jsou vložená. Smažete je v Nastavení tlačítkem „Smazat vše“.'; go('#/?kdo=vsichni'); return null; },
   async ukazkaznovu() {
-    await change((s, ph) => { ph.clear(); s.cases = []; s.absences = []; CRM.addSamples(s); });
+    await change((s, ph) => { ph.clear(); s.cases = []; s.absences = []; s.events = []; CRM.addSamples(s); CRM.logShared(s, 'Všechny záznamy nahrazené novou ukázkou'); });
     pendingFlash = 'Nová ukázková data jsou vložená.';
     go('#/?kdo=vsichni');
     return null;
@@ -1509,7 +1538,7 @@ const ACTIONS = {
     return h`Reklamace ${item.name}: ${CRM.COMPLAINT[CRM.complaintState(item)][0].toLowerCase()}. ${plan ? h`<button class="link" data-plan="${id}">Naplánovat ${c.section === 'servis' ? 'servis' : 'montáž'}</button>` : CRM.needsExchange(c, item) ? h`<button class="link" data-do="vymena" data-row="${id}" data-id="${x}">Naplánovat výměnu</button>` : ''}<button class="link" data-do="reklamacezpet" data-row="${id}" data-id="${x}">Vrátit zpět</button>`;
   },
   async reklamacezpet(el) { await change((s) => CRM.undoComplaint(s, CRM.find(s, Number(el.dataset.row)), Number(el.dataset.id))); return 'Vráceno zpět.'; },
-  async bezvymeny(el) { await change((s) => { CRM.find(s, Number(el.dataset.row)).complaints.find((x) => x.id === Number(el.dataset.id)).exchange = -1; }); return 'Reklamace je uzavřená bez výměny.'; },
+  async bezvymeny(el) { await change((s) => { CRM.find(s, Number(el.dataset.row)).complaints.find((x) => x.id === Number(el.dataset.id)).exchange = -1; CRM.log(s, CRM.find(s, Number(el.dataset.row)), 'Reklamace uzavřená bez výměny'); }); return 'Reklamace je uzavřená bez výměny.'; },
   async vymena(el) {
     const n = await change((s) => CRM.createExchange(s, Number(el.dataset.row), Number(el.dataset.id)));
     pendingFlash = `Výměna ${CRM.numberOf(n)} je založená jako záruční servis.`;
