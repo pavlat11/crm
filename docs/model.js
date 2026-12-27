@@ -70,17 +70,52 @@
     zaplaceno: ['Zaplaceno', 'Potvrzení platby', 'Dobrý den,\n\npotvrzujeme přijetí platby za zakázku {cislo}. Děkujeme.\n\n{podpis}'],
     dokonceno: ['Dokončeno', 'Zakázka {cislo} je dokončená', 'Dobrý den,\n\nvaše zakázka je dokončená: {produkty}.\nDěkujeme, že jste si vybrali nás.\n\n{podpis}'],
     pravidelny: ['Nabídka pravidelného servisu', 'Blíží se pravidelný servis', 'Dobrý den,\n\nblíží se termín pravidelného servisu: {produkty}.\nMáme naplánovat návštěvu? Stačí odpovědět na tento e-mail a domluvíme den.\n\n{podpis}'],
+    objednavka: ['Objednávka dodavateli', 'Objednávka, zakázka {cislo}', 'Dobrý den,\n\nobjednáváme u vás:\n\n{polozky}\n\nProsíme o potvrzení objednávky a termín dodání.\nNaše číslo zakázky: {cislo}\n\n{podpis}'],
     volny: ['Vlastní text', '', 'Dobrý den,\n\n\n\n{podpis}'],
   };
   const MAIL_FIELDS = { produkty: 'produkty', cislo: 'číslo zakázky', zakaznik: 'jméno zákazníka', termin: 'den i čas', den: 'jen den', cas: 'jen čas', adresa: 'adresa', monteri: 'montéři',
-    cena: 'cena', zbyva: 'zbývá zaplatit', faktura: 'číslo faktury', splatnost: 'splatnost', podpis: 'váš podpis' };
+    cena: 'cena', zbyva: 'zbývá zaplatit', faktura: 'číslo faktury', splatnost: 'splatnost', podpis: 'váš podpis', polozky: 'produkty s rozměry po řádcích', dodavatel: 'název dodavatele' };
+
+  /* Co se má u výrobku zaměřit. Řádek je jeden údaj, hvězdička = povinný, za dvojtečkou výběr, „(mm)“ = číslo. Šířka a výška jsou povinné vždy. */
+  const FORMS = [
+    ['Horizontální žaluzie', 'vnitrni', 'Barva lamel *\nOvládání *: vlevo | vpravo\nUchycení *: do křídla | do stropu | na stěnu\nOkno: plastové | dřevěné | hliníkové | střešní'],
+    ['Plisé', 'vnitrni', 'Látka a barva *\nOvládání *: madlem | šňůrkou vlevo | šňůrkou vpravo | motorem\nUchycení *: do zasklívací lišty | na křídlo | do stropu | na stěnu'],
+    ['Látková roleta', 'vnitrni', 'Látka a barva *\nOvládání *: vlevo | vpravo | motorem\nUchycení *: na křídlo | do stropu | na stěnu'],
+    ['Venkovní žaluzie', 'venkovni', 'Lamela *: Z90 | Z70 | C80 | C65 | F80\nBarva lamel *\nBarva lišt a krycího plechu *\nOvládání *: motor s ovladačem | motor na vypínač | klika\nHloubka ostění (mm) *\nMísto nad oknem na svinutí (mm) *\nPřívod elektřiny *: vlevo | vpravo | není'],
+    ['Předokenní roleta', 'venkovni', 'Barva boxu a lišt *\nBarva lamel *\nOvládání *: pásek vlevo | pásek vpravo | klika | motor\nUmístění boxu *: do ostění | na fasádu\nPřívod elektřiny: vlevo | vpravo | není'],
+    ['Screenová roleta', 'venkovni', 'Látka a barva *\nBarva konstrukce *\nOvládání *: motor s ovladačem | motor na vypínač | klika\nUmístění *: do ostění | na fasádu\nPřívod elektřiny *: vlevo | vpravo | není'],
+    ['Síť proti hmyzu', 'ostatni', 'Provedení *: okenní pevná | dveřní otočná | posuvná | rolovací\nBarva rámu *\nPanty: vlevo | vpravo'],
+    ['Garážová vrata', 'vrata', 'Výška překladu (mm) *\nOstění vlevo (mm) *\nOstění vpravo (mm) *\nHloubka garáže (mm) *\nBarva a povrch *\nPohon *: ano | ne\nPočet ovladačů\nElektřina u stropu *: ano | ne\nDemontáž starých vrat *: ano | ne'],
+    ['Dveře', 'ostatni', 'Otevírání *: dovnitř vlevo | dovnitř vpravo | ven vlevo | ven vpravo\nBarva a povrch *\nTloušťka stěny (mm) *\nDemontáž starých dveří *: ano | ne'],
+    ['Jiný výrobek', '', 'Barva nebo provedení'],
+  ].map(([name, category, fields], i) => ({ id: i + 1, name, category, fields }));
+  function parseFields(text) {
+    return text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const [head, ...rest] = line.split(':');
+      const label = head.replace('*', '').trim();
+      return { label, required: head.includes('*'), number: /\(mm\)/.test(label), options: rest.join(':').split('|').map((x) => x.trim()).filter(Boolean) };
+    }).filter((x) => x.label);
+  }
+  /** Povinné údaje, které u produktu ještě chybí. */
+  function missing(s, it) {
+    const form = s.settings.forms.find((x) => x.id === it.form);
+    return [!form && 'typ výrobku', !it.width && 'šířka', !it.height && 'výška',
+      ...(form ? parseFields(form.fields).filter((x) => x.required && !it.params[x.label]).map((x) => x.label.toLowerCase()) : [])].filter(Boolean);
+  }
 
   /** Doplní údaje, které starší uložená data ještě nemají. */
   function upgrade(s) {
     s.settings.watch = { ...WATCH, ...s.settings.watch };
+    s.settings.hours ??= 1;
     s.settings.mails ??= {};
     s.settings.signature ??= 'S pozdravem\nFirma Janů';
+    s.settings.forms ??= FORMS.map((x) => ({ ...x }));
     for (const c of s.cases) {
+      for (const i of c.items) {
+        i.supplier ??= c.purchases.length === 1 ? c.purchases[0].supplier : 0;
+        i.form ??= 0;
+        i.params ??= {};
+      }
       c.plannedHours ??= 0;
       c.serviceEvery ??= 0;
       c.serviceOn ??= '';
@@ -219,6 +254,37 @@
     if (!c.steps.fap && c.purchases.every((p) => p.invoiceNo)) setStep(s, c, 'fap', latest('invoiceOn') || today());
   }
 
+  /* ---------- Dodavatelé u produktů ---------- */
+
+  /** Každý dodavatel, od kterého se na zakázce něco bere, má svou objednávku. */
+  function ensurePurchase(s, c, supplier) {
+    if (supplier && !c.purchases.some((p) => p.supplier === supplier)) c.purchases.push({ id: newId(s), supplier, orderedOn: '', dueOn: '', arrivedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+  }
+  function setSupplier(s, c, it, supplier) {
+    const before = it.supplier;
+    it.supplier = supplier;
+    ensurePurchase(s, c, supplier);
+    // Nevyužitá prázdná objednávka u předchozího dodavatele zmizí, rozjednaná zůstává.
+    if (before !== supplier && !c.items.some((x) => x.supplier === before)) {
+      c.purchases = c.purchases.filter((p) => p.supplier !== before || p.orderedOn || p.invoiceNo || p.dueOn || p.arrivedOn || p.note);
+    }
+  }
+  const itemsOf = (c, p) => c.items.filter((i) => i.supplier === p.supplier);
+  const pending = (p) => !p.orderedOn && !p.invoiceNo && !p.arrivedOn;
+
+  /** Jedna faktura dodavatele k objednávkám z více zakázek najednou. */
+  function invoiceMany(s, supplier, invoiceNo, invoiceOn, ids, arrived) {
+    if (!invoiceNo) throw new UserError('Vyplňte číslo faktury.');
+    const hit = s.cases.filter((c) => !c.deleted).flatMap((c) => c.purchases.filter((p) => p.supplier === supplier && ids.includes(p.id)).map((p) => [c, p]));
+    if (!hit.length) throw new UserError('Zaškrtněte aspoň jednu zakázku.');
+    for (const [c, p] of hit) {
+      Object.assign(p, { invoiceNo, invoiceOn }, arrived && !p.arrivedOn ? { arrivedOn: invoiceOn } : {});
+      log(s, c, `Faktura dodavatele ${s.suppliers.find((x) => x.id === supplier).name}: ${invoiceNo}`);
+      syncPurchases(s, c);
+    }
+    return hit.length;
+  }
+
   function addPayment(s, c, { date, amount, method, note = '' }) {
     c.payments.push({ id: newId(s), date, amount, method, note });
     log(s, c, `Platba ${kc(amount)}, ${METHODS[method].toLowerCase()}${note ? `, ${note}` : ''}`);
@@ -236,7 +302,6 @@
 
   /* ---------- Plánování ---------- */
 
-  const DEFAULT_HOURS = 2;
   /** Co se v naplánovaný den bude dělat. Zakázka bez jediného kroku se jede teprve zaměřit. */
   function kindOf(c) {
     if (c.section === 'servis') return 'servis';
@@ -264,16 +329,33 @@
     }
   }
 
-  const span = (c) => { const [hh, mi] = c.plannedTime.split(':').map(Number); const from = hh * 60 + mi; return [from, from + (c.plannedHours || DEFAULT_HOURS) * 60]; };
+  /** Kolize je překryv časů. Víc zakázek za den nevadí, bez zadané délky se počítá obvyklá z Nastavení. */
+  const span = (s, c) => { const [hh, mi] = c.plannedTime.split(':').map(Number); const from = hh * 60 + mi; return [from, from + (c.plannedHours || s.settings.hours) * 60]; };
   /** Záznamy, které stejnému montérovi ve stejnou dobu překážejí. Bez zadaného času se kolize nepozná. */
   function clashes(s, c) {
     if (!c.plannedOn || !c.plannedTime || c.cancelled || planDone(c)) return [];
-    const [a, b] = span(c);
+    const [a, b] = span(s, c);
     return s.cases.filter((x) => {
       if (x === c || x.deleted || x.cancelled || x.plannedOn !== c.plannedOn || !x.plannedTime || planDone(x) || !x.users.some((u) => c.users.includes(u))) return false;
-      const [from, to] = span(x);
+      const [from, to] = span(s, x);
       return from < b && a < to;
     });
+  }
+
+  /** Záznamy, které čekají na termín. */
+  const needsPlan = (c) => !c.deleted && !c.cancelled && !c.plannedOn && !planDone(c)
+    && (c.section === 'servis' || c.section === 'poptavka' ? !c.steps.zamereno : Boolean(c.steps.fap) || !Object.keys(c.steps).length);
+
+  /** Obec z adresy „Ulice 1, Obec, PSČ“ */
+  const town = (c) => c.address.split(',').map((x) => x.replace(/\d{3} ?\d{2}(?!\d)/, '').trim()).filter(Boolean).at(-1) ?? '';
+  const place = (c) => fold(town(c)).replace(/ - .*|\d+.*/g, '').trim();
+  const zip = (c) => c.address.match(/(?:^|[^\d])(\d{3}) ?\d{2}(?!\d)/)?.[1] ?? '';
+  /** Kam by se dalo zajet při jedné cestě: stejná obec, nebo okolí podle začátku PSČ. */
+  function nearby(s, c) {
+    if (!c.address.includes(',') && !zip(c)) return [];
+    return s.cases.filter((x) => x !== c && !x.deleted && !x.cancelled && !planDone(x) && (x.plannedOn >= today() || needsPlan(x)))
+      .map((x) => ({ c: x, same: place(x) === place(c) })).filter(({ c: x, same }) => (same && x.address.includes(',')) || (zip(c) && zip(x) === zip(c)))
+      .sort((a, b) => b.same - a.same || (a.c.plannedOn || '9').localeCompare(b.c.plannedOn || '9') || a.c.id - b.c.id);
   }
 
   /* ---------- Pravidelný servis ---------- */
@@ -291,7 +373,7 @@
       category: c.category, subtype: c.category === 'vrata' ? 'servis' : '', customer: c.customer, contact: c.contact, phone: c.phone, email: c.email, address: c.address,
       description: `Pravidelný servis, navazuje na ${numberOf(c)}.`, receivedOn: today(), serviceEvery: c.serviceEvery,
     });
-    next.items = c.items.map((i) => ({ ...i, id: newId(s) }));
+    next.items = c.items.map((i) => ({ ...i, id: newId(s), supplier: 0 }));
     c.serviceNext = next.id;
     log(s, c, `Založen pravidelný servis ${numberOf(next)}`);
     return next;
@@ -362,14 +444,19 @@
     }
     return [...sum].map(([name, n]) => (n > 1 ? `${n}× ${name}` : name)).join(', ');
   }
+  const dims = (i) => [i.width, i.height].some(Boolean) ? `${i.width || '?'} × ${i.height || '?'} mm (š × v)` : '';
+  /** Produkty pro dodavatele: „1. Plisé, 900 × 1400 mm (š × v), 2 ks“ a pod tím podrobnosti. */
+  const itemLines = (items) => items.map((i, n) => [`${n + 1}. ${[i.name || CATEGORIES[i.category], dims(i), `${i.qty} ks`].filter(Boolean).join(', ')}`,
+    ...Object.entries(i.params).map(([k, v]) => `   ${k}: ${v}`), i.place && `   Umístění: ${i.place}`, i.note && `   Poznámka: ${i.note.replace(/\s*\n\s*/g, ' ')}`].filter(Boolean).join('\n')).join('\n');
   const mailText = (s, key) => { const own = s.settings.mails[key]; return { subject: own?.subject ?? MAILS[key][1], body: own?.body ?? MAILS[key][2] }; };
-  function mail(s, c, key) {
+  function mail(s, c, key, purchase = null) {
     const day = c.plannedOn && `${at(c.plannedOn).toLocaleDateString('cs-CZ', { weekday: 'long' })} ${d(c.plannedOn)}`;
     const left = c.price === null ? 0 : c.price - paid(c);
     const v = {
       produkty: goods(c) || CATEGORIES[c.category].toLowerCase(), cislo: numberOf(c), zakaznik: c.customer, den: d(c.plannedOn), cas: c.plannedTime,
       termin: day && day + (c.plannedTime ? ` v ${c.plannedTime}` : ''), adresa: c.address, monteri: c.users.map((id) => s.users.find((u) => u.id === id)?.name).filter(Boolean).join(', '),
       cena: c.price === null ? '' : kc(c.price), zbyva: left > 0 ? kc(left) : '', faktura: c.invoiceNo, splatnost: d(invoiceDue(s, c)), podpis: s.settings.signature,
+      polozky: itemLines(purchase ? itemsOf(c, purchase) : c.items), dodavatel: purchase ? s.suppliers.find((x) => x.id === purchase.supplier)?.name ?? '' : '',
     };
     const fill = (t) => t.replace(/\{(\w+)\}/g, (all, k) => v[k] ?? all);
     const t = mailText(s, key);
@@ -398,7 +485,7 @@
     }
     const all = {
       aktivni: ['Rozpracované', open],
-      objednat: ['Čeká na objednání', (c) => job(c) && open(c) && !c.steps.objednano],
+      objednat: ['Čeká na objednání', (c) => job(c) && open(c) && (!c.steps.objednano || (!c.steps.fap && !c.steps.montaz && c.purchases.some(pending)))],
       fap: ['Čeká na fakturu dodavatele', (c) => job(c) && open(c) && c.steps.objednano && !c.steps.fap],
       planovat: ['Domluvit montáž', (c) => install(c) && c.steps.fap && !c.steps.termin],
       montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
@@ -424,7 +511,7 @@
       ['Vydaná faktura', c.invoiceNo], ['Termín', c.plannedOn && d(c.plannedOn)], ['Cena', c.price ? String(c.price) : ''],
       ...c.users.map((id) => ['Montér', user(id)]),
       ...c.items.flatMap((i) => [['Produkt', [i.name, i.place].filter(Boolean).join(', ')], ['Kategorie', kind(i)],
-        ['Rozměr', i.width || i.height ? `${i.width ?? '?'} × ${i.height ?? '?'}` : ''], ['Poznámka k produktu', i.note]]),
+        ['Rozměr', i.width || i.height ? `${i.width ?? '?'} × ${i.height ?? '?'}` : ''], ['Poznámka k produktu', i.note], ['Zaměření', Object.entries(i.params ?? {}).map((x) => x.join(': ')).join(', ')]]),
       ...c.purchases.flatMap((p) => [['Dodavatel', sup(p.supplier)], ['Faktura dodavatele', p.invoiceNo], ['Poznámka k objednávce', p.note]]),
       ...c.payments.flatMap((p) => [['Platba', String(p.amount)], ['Poznámka k platbě', p.note]]),
       ...c.events.filter((e) => e.kind === 'poznamka').map((e) => ['Poznámka', e.text]),
@@ -488,6 +575,14 @@
     ['ostatni', '', 'Markýza', 'Markýza se zasekává v půlce.', 'Alfa', null, null, 2200],
   ];
 
+  /** Vyplní zaměření prvními možnostmi, ať je vidět, jak vypadá hotové. */
+  function sampleMeasure(s, it) {
+    const form = s.settings.forms.find((x) => fold(it.name).includes(fold(x.name).split(' ').at(-1)) && x.category === it.category);
+    if (!form) return;
+    it.form = form.id;
+    for (const x of parseFields(form.fields)) if (x.required) it.params[x.label] = x.options[0] ?? (x.number ? '250' : 'bílá');
+  }
+
   function addSamples(s) {
     const crew = s.users.filter((u) => u.installer && u.active).map((u) => u.id);
     const supplier = (name) => s.suppliers.find((x) => x.name === name)?.id;
@@ -512,10 +607,11 @@
       for (let k = 0; k < count; k++) {
         c.items.push({
           id: newId(s), category, subtype, name: product, place: category === 'vrata' ? 'garáž' : width ? SAMPLE_PLACES[(i + k) % 6] : '',
-          width: width && width + k * 150, height, qty: 1, note: k ? '' : ['', 'Ovládání vpravo.', 'Vrtat do rámu.', 'Pozor na parapet.'][i % 4],
+          width: width && width + k * 150, height, qty: 1, supplier: supplier(sup) ?? 0, form: 0, params: {}, note: k ? '' : ['', 'Ovládání vpravo.', 'Vrtat do rámu.', 'Pozor na parapet.'][i % 4],
         });
       }
       if (sup && supplier(sup)) c.purchases.push({ id: newId(s), supplier: supplier(sup), orderedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+      if (width && done) for (const it of c.items) sampleMeasure(s, it);
       if (i % 4 === 1) { log(s, c, ['Volat předem.', 'Doma až po 15. hodině.', 'Klíče u sousedů.'][i % 3], 'poznamka'); stamp(age); }
       if (viaInquiry) { convert(s, c.id, section); stamp(Math.max(0, age - 1)); }
       if (section !== 'poptavka' && i % 5) c.price = price * count;
@@ -535,6 +631,14 @@
       if (STEPS[section].termin && done === 3 && plan > 0) { setStep(s, c, 'termin', today(plan)); stamp(0); }
       return c;
     };
+    // Žaluzie a vrata na jedné zakázce, každé od jiného dodavatele.
+    const mixed = () => {
+      const c = add('zakazka', SAMPLE_GOODS[6], 3, 1);
+      const it = { id: newId(s), category: 'vnitrni', subtype: '', name: 'Horizontální žaluzie', place: 'kuchyň', width: 1200, height: 1350, qty: 2, note: '', supplier: 0, form: 0, params: {} };
+      c.items.push(it);
+      sampleMeasure(s, it);
+      if (supplier('Climax')) setSupplier(s, c, it, supplier('Climax'));
+    };
     const G = SAMPLE_GOODS, H = SAMPLE_HORRMAN, V = SAMPLE_SERVICE;
 
     // Nejdřív starší hotové, ať čísla jdou podle času.
@@ -546,6 +650,7 @@
       .forEach(([age, done], i) => add('servis', V[i % 6], age, done, done >= 4 ? null : [-2, 0, 1, 3, -1, 2, 6, 4, null][i % 9], i % 2 === 1));
     [[20, 3], [17, 3], [13, 2], [11, 2], [9, 2], [7, 1], [6, 1], [5, 0], [3, 1], [2, 0], [1, 0], [1, 0], [0, 0], [0, 0]]
       .forEach(([age, done], i) => add('poptavka', i % 5 === 4 ? H[0] : i % 5 === 3 ? V[i % 6] : G[(i * 3) % 8], age, done, done >= 2 || age === 5 ? null : [1, 2, 4, 5][i % 4]));
+    mixed();
     // Od každého hlídání jeden příklad do přehledu.
     const fresh = s.cases.slice(first);
     const late = fresh.find((c) => c.steps.objednano && !c.steps.fap && c.purchases.length);
@@ -562,7 +667,8 @@
   }
 
   const api = {
-    WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, DEFAULT_HOURS, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, invoiceMany, needsPlan, town, place, nearby,
+    WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, METHODS, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, syncPurchases, addPayment, paid, status, filters, search, texts, wordsOf, addSamples,
   };

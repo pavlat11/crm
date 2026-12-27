@@ -100,14 +100,14 @@ test('hledání prochází všechen text', () => {
 test('ukázková data jdou založit', () => {
   const s = M.emptyState();
   M.addSamples(s);
-  eq(s.cases.length, 58);
+  eq(s.cases.length, 59);
   for (const k of ['poptavka', 'zakazka', 'horrman', 'servis']) eq(M.search(s, k, {}).length > 5, true);
   for (const stav of ['objednat', 'fap', 'planovat', 'montaz', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
   eq(['dodani', 'ozvat', 'servis', 'splatnost'].every((k) => M.watch(s).some((w) => w.kind === k)), true);
   for (const kat of Object.keys(M.CATEGORIES)) eq(M.search(s, '', { kat }).length > 3, true);
   for (const c of s.cases) for (const x of [c.receivedOn, ...Object.entries(c.steps).filter(([k]) => k !== 'termin').map(([, v]) => v)]) eq(x <= M.today(), true);
   M.addSamples(s); // podruhé nesmí narazit na obsazená čísla
-  eq(new Set(s.cases.map(M.numberOf)).size, 116);
+  eq(new Set(s.cases.map(M.numberOf)).size, 118);
 });
 
 test('kalendář: přesun a kolize', () => {
@@ -115,6 +115,7 @@ test('kalendář: přesun a kolize', () => {
   const [, a, b] = s.users.map((u) => u.id);
   const x = make(s, 'zakazka', { users: [a], plannedOn: M.today(1), plannedTime: '08:00' });
   const y = make(s, 'servis', { users: [b], plannedOn: M.today(1), plannedTime: '09:30' });
+  x.plannedHours = 2;
   eq(M.clashes(s, x), []);
   M.move(s, y, M.today(1), b, a);
   eq([y.users, M.clashes(s, x).map((c) => c.id)], [[a], [y.id]]);
@@ -199,4 +200,61 @@ test('starší uložená data se doplní', () => {
   s.settings = { last: s.settings.last, lastYear: year, yearly: true };
   M.upgrade(s);
   eq([M.watch(s), M.serviceDue(s, c), M.clashes(s, c)], [[], '', []]);
+});
+
+const item = (s, data) => ({ id: M.newId(s), category: 'vrata', subtype: '', name: 'Vrata', place: '', width: 2500, height: 2125, qty: 1, note: '', supplier: 0, form: 0, params: {}, ...data });
+
+test('dva dodavatelé na jedné zakázce', () => {
+  const s = M.emptyState();
+  const [x, y] = s.suppliers.map((v) => v.id);
+  const c = make(s, 'zakazka');
+  c.items.push(item(s), item(s, { name: 'Plisé', width: 900, height: 1400, qty: 2, place: 'kuchyň', params: { Barva: 'bílá' } }));
+  M.setSupplier(s, c, c.items[0], x);
+  M.setSupplier(s, c, c.items[1], y);
+  eq(c.purchases.map((p) => p.supplier), [x, y]);
+  const m = M.mail(s, c, 'objednavka', c.purchases[1]);
+  eq([m.body.includes('1. Plisé, 900 × 1400 mm (š × v), 2 ks\n   Barva: bílá\n   Umístění: kuchyň'), m.body.includes('Vrata'), m.body.includes(c.customer)], [true, false, false]);
+  c.purchases[0].orderedOn = M.today();
+  M.syncPurchases(s, c);
+  eq([c.steps.objednano, ids(s, '', { stav: 'objednat' })], [undefined, [c.id]]);
+  M.setSupplier(s, c, c.items[1], x); // prázdná objednávka u y zmizí
+  eq(c.purchases.map((p) => p.supplier), [x]);
+  M.setSupplier(s, c, c.items[0], y);
+  M.setSupplier(s, c, c.items[1], y); // objednaná u x zůstává
+  eq(c.purchases.map((p) => p.supplier), [x, y]);
+});
+
+test('jedna faktura k více zakázkám', () => {
+  const s = M.emptyState();
+  const [x, y] = s.suppliers.map((v) => v.id);
+  const [a, b] = [make(s, 'zakazka'), make(s, 'servis')];
+  a.purchases.push(buy(s, x, M.today(-9)), buy(s, y, M.today(-9)));
+  b.purchases.push(buy(s, x, M.today(-9)));
+  eq(M.invoiceMany(s, x, '8009', M.today(), [a.purchases[0].id, a.purchases[1].id, b.purchases[0].id], true), 2);
+  eq([a.purchases.map((p) => p.invoiceNo), a.steps.fap, b.steps.fap, b.purchases[0].arrivedOn], [['8009', ''], undefined, M.today(), M.today()]);
+  throws(() => M.invoiceMany(s, x, '', M.today(), [b.purchases[0].id]), M.UserError);
+  throws(() => M.invoiceMany(s, x, '1', M.today(), []), M.UserError);
+});
+
+test('zakázky poblíž a povinné údaje zaměření', () => {
+  const s = M.emptyState();
+  const c = make(s, 'servis', { address: 'Vzorová 1, Tábor, 390 01' });
+  const same = make(s, 'servis', { address: 'Jiná 2, 390 02 TÁBOR' });
+  const around = make(s, 'servis', { address: 'Hlavní 3, Vzorov, 39001' });
+  make(s, 'servis', { address: 'Vzorová 1, Písek, 397 01' });
+  make(s, 'servis', { address: '' });
+  make(s, 'servis', { address: 'Vzorová 1, Tábor', plannedOn: M.today(-3) });
+  eq(M.nearby(s, c).map((x) => [x.c.id, x.same]), [[same.id, true], [around.id, false]]);
+  eq(M.parseFields('Barva *\nOvládání *: vlevo | vpravo\n\nHloubka (mm)').map((x) => [x.label, x.required, x.number, x.options.length]), [['Barva', true, false, 0], ['Ovládání', true, false, 2], ['Hloubka (mm)', false, true, 0]]);
+  const it = item(s, { form: 1, height: null, params: { 'Barva lamel': 'bílá', Ovládání: 'vlevo' } });
+  eq(M.missing(s, it), ['výška', 'uchycení']);
+  eq(M.missing(s, item(s)), ['typ výrobku']);
+});
+
+test('pět zakázek za den není kolize', () => {
+  const s = M.emptyState();
+  const day = ['08:00', '09:00', '10:30', '12:30', '14:00'].map((plannedTime) => make(s, 'zakazka', { users: [2], plannedOn: M.today(1), plannedTime }));
+  eq(day.flatMap((c) => M.clashes(s, c)), []);
+  day[0].plannedHours = 1.5;
+  eq(M.clashes(s, day[0]).map((c) => c.id), [day[1].id]);
 });
