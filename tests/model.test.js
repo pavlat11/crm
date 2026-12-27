@@ -619,3 +619,62 @@ test('historie: kdo, co a dřív → teď', () => {
   eq(M.history(s, { sekce: 'zakazka' })[0].e.text, 'Přesunuto do koše');
   eq([M.history(s, { kdo: s.users[0].id }).length, M.history(s, { sekce: 'nastaveni' }).length, M.history(s, { q: 'sirka 2600' }).length, M.history(s, { do: M.today(-1) }).length], [1, 4, 1, 0]);
 });
+
+test('platby', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka', { price: 10000 });
+  throws(() => M.setPayment(s, c, { amount: null, pay: 'hotove' }), M.UserError);
+  const a = M.setPayment(s, c, { on: M.today(-3), amount: 4000, pay: 'prevodem', note: 'předem' });
+  eq([M.paid(c), M.rest(c), M.partial(c, 'zaplaceno').replace(/\s/g, ''), c.steps.zaplaceno, ids(s, '', { stav: 'castecne' })], [4000, 6000, '4000Kč', undefined, [c.id]]);
+  M.setStep(s, c, 'montaz', M.today(-1));
+  eq(M.status(c), ['Částečně zaplaceno', 'part']);
+  // Doplacením se krok odškrtne sám a zakázka se uzavře.
+  const b = M.setPayment(s, c, { on: M.today(), amount: 6000, pay: 'hotove' });
+  eq([M.rest(c), c.steps.zaplaceno, c.steps.dokonceno, M.partial(c, 'zaplaceno')], [0, M.today(), M.today(), '']);
+  // Úprava, smazání i vyšší cena ho zase vrátí.
+  M.setPayment(s, c, { ...b, amount: 5000 });
+  eq([M.rest(c), c.steps.zaplaceno, c.steps.dokonceno], [1000, undefined, undefined]);
+  M.saveCase(s, c.id, 'zakazka', { price: 9000 });
+  eq([c.steps.zaplaceno, c.steps.dokonceno], [M.today(), M.today()]);
+  M.dropPayment(s, c, a.id);
+  eq([M.paid(c), c.steps.zaplaceno], [5000, undefined]);
+  const mail = M.mail(s, c, 'zaplaceno').body;
+  eq([/Přijatá částka: 5 000/.test(mail), /Zbývá doplatit: 4 000/.test(mail)], [true, true]);
+  // Ruční Zaplaceno funguje i bez částek a další platba ho nezruší.
+  const n = make(s, 'zakazka', { price: 8000 });
+  M.setStep(s, n, 'zaplaceno', M.today(-2));
+  M.setPayment(s, n, { amount: 1000, pay: 'hotove' });
+  eq([n.steps.zaplaceno, M.rest(n)], [M.today(-2), 0]);
+  // Bez ceny se neví, kolik zbývá. U servisu se platby jen zapisují.
+  const r = make(s, 'servis', { price: null });
+  M.setPayment(s, r, { amount: 500, pay: 'hotove' });
+  eq([M.rest(r), r.steps.zaplaceno], [null, undefined]);
+});
+
+test('záloha', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka', { price: 10000, receivedOn: M.today(-9) });
+  const kinds = () => M.watch(s).map((w) => w.kind);
+  M.setStep(s, c, 'zamereno', M.today(-8));
+  c.items.push({ id: 900, category: 'vnitrni', subtype: '', name: 'Plisé', place: '', width: 900, height: 1400, qty: 1, note: '', supplier: s.suppliers[0].id, form: 0, params: {} });
+  M.syncPurchases(s, c);
+  eq([M.depositState(c), M.waitsDeposit(c), kinds()], ['', false, ['objednat']]);
+  throws(() => M.setDeposit(s, c, { amount: null }), M.UserError);
+  throws(() => M.setDeposit(s, c, { amount: 20000 }), M.UserError);
+  M.setDeposit(s, c, { amount: 5000 });
+  eq([M.depositState(c), M.status(c)[0], kinds().includes('zaloha')], ['nova', 'Vystavit zálohu', true]);
+  // Dokud běží splatnost, nepřipomíná se ani záloha, ani objednání.
+  M.setDeposit(s, c, { amount: 5000, no: 'ZAL1', issuedOn: M.today(-2), dueOn: M.today(5) });
+  eq([M.depositState(c), M.status(c), kinds(), ids(s, '', { stav: 'zaloha' }), ids(s, '', { q: 'ZAL1' })], ['vystavena', ['Čeká na zálohu', 'part'], [], [c.id], [c.id]]);
+  c.deposit.dueOn = M.today(-1);
+  eq(kinds(), ['zaloha']);
+  const mail = M.mail(s, c, 'zaloha').body;
+  eq([mail.includes('ZAL1'), /5 000/.test(mail), /[{}]/.test(mail)], [true, true, false]);
+  // Zaplacená záloha je obyčejná platba a odečte se z doplatku, smazáním se vrátí.
+  const p = M.setPayment(s, c, { on: M.today(), amount: 5000, pay: 'prevodem', note: 'záloha' });
+  eq([M.depositState(c), M.depositPaidOn(c), M.rest(c), kinds()], ['zaplacena', M.today(), 5000, ['objednat']]);
+  M.dropPayment(s, c, p.id);
+  eq(M.depositState(c), 'vystavena');
+  M.setDeposit(s, c, null);
+  eq([M.depositState(c), c.deposit], ['', null]);
+});

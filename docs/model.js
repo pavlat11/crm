@@ -65,13 +65,14 @@
     prijeti: ['Poptávka přijata', 'Přijali jsme vaši poptávku', 'Dobrý den,\n\nděkujeme za vaši poptávku: {produkty}.\nBrzy se vám ozveme a domluvíme další postup.\n\n{podpis}'],
     zamereni: ['Termín zaměření', 'Termín zaměření {den}', 'Dobrý den,\n\npotvrzujeme termín zaměření: {termin}.\nAdresa: {adresa}\nPřijede: {monteri}\n\nPokud vám termín nevyhovuje, dejte nám prosím vědět.\n\n{podpis}'],
     nabidka: ['Nabídka odeslána', 'Cenová nabídka', 'Dobrý den,\n\nposíláme vám nabídku na: {produkty}.\nCena: {cena}\n\nMáte-li dotaz nebo chcete něco změnit, stačí odpovědět na tento e-mail.\n\n{podpis}'],
+    zaloha: ['Zálohová faktura', 'Zálohová faktura k zakázce {cislo}', 'Dobrý den,\n\nposíláme zálohovou fakturu k zakázce {cislo}: {produkty}.\nČíslo faktury: {zaloha_cislo}\nZáloha: {zaloha}\nSplatnost: {zaloha_splatnost}\n\nZboží objednáme, jakmile zálohu přijmeme.\n\n{podpis}'],
     objednano: ['Objednáno', 'Vaše zakázka {cislo} je objednaná', 'Dobrý den,\n\nobjednali jsme pro vás: {produkty}.\nJakmile zboží dorazí, domluvíme s vámi termín montáže.\n\n{podpis}'],
     termin: ['Termín montáže', 'Termín montáže {den}', 'Dobrý den,\n\npotvrzujeme termín montáže: {termin}.\nAdresa: {adresa}\nMontujeme: {produkty}\nPřijede: {monteri}\n\nPokud vám termín nevyhovuje, dejte nám prosím vědět.\n\n{podpis}'],
     servis: ['Termín servisu', 'Termín servisu {den}', 'Dobrý den,\n\npotvrzujeme termín servisu: {termin}.\nAdresa: {adresa}\nPřijede: {monteri}\n\nPokud vám termín nevyhovuje, dejte nám prosím vědět.\n\n{podpis}'],
     montaz: ['Namontováno', 'Zakázka {cislo} je namontovaná', 'Dobrý den,\n\nmontáž je hotová: {produkty}.\nKdyby cokoli nefungovalo, jak má, ozvěte se nám.\n\nDěkujeme za důvěru.\n\n{podpis}'],
     fav: ['Faktura vystavena', 'Faktura {faktura}', 'Dobrý den,\n\nvystavili jsme vám fakturu za: {produkty}.\nČíslo faktury: {faktura}\nSplatnost: {splatnost}\n\n{podpis}'],
     upominka: ['Upomínka platby', 'Připomínka platby, faktura {faktura}', 'Dobrý den,\n\ndovolujeme si připomenout neuhrazenou fakturu.\nČíslo faktury: {faktura}\nSplatnost byla: {splatnost}\n\nPokud jste už platili, berte tento e-mail jako bezpředmětný.\n\n{podpis}'],
-    zaplaceno: ['Zaplaceno', 'Potvrzení platby', 'Dobrý den,\n\npotvrzujeme přijetí platby za zakázku {cislo}. Děkujeme.\n\n{podpis}'],
+    zaplaceno: ['Zaplaceno', 'Potvrzení platby', 'Dobrý den,\n\npotvrzujeme přijetí platby za zakázku {cislo}. Děkujeme.\n\nPřijatá částka: {platba}\nZbývá doplatit: {zbyva}\n\n{podpis}'],
     dokonceno: ['Servis proveden', 'Servis {cislo} je hotový', 'Dobrý den,\n\nservis je hotový: {produkty}.\nKdyby cokoli nefungovalo, jak má, ozvěte se nám.\n\n{podpis}'],
     pravidelny: ['Nabídka pravidelného servisu', 'Blíží se pravidelný servis', 'Dobrý den,\n\nblíží se termín pravidelného servisu: {produkty}.\nMáme naplánovat návštěvu? Stačí odpovědět na tento e-mail a domluvíme den.\n\n{podpis}'],
     objednavka: ['Objednávka dodavateli', 'Objednávka, zakázka {cislo}', 'Dobrý den,\n\nobjednáváme u vás:\n\n{polozky}\n\nProsíme o potvrzení objednávky a termín dodání.\nNaše číslo zakázky: {cislo}\n\n{podpis}'],
@@ -80,7 +81,7 @@
     volny: ['Vlastní text', '', 'Dobrý den,\n\n\n\n{podpis}'],
   };
   const MAIL_FIELDS = { produkty: 'produkty', cislo: 'číslo zakázky', zakaznik: 'jméno zákazníka', termin: 'den i čas', den: 'jen den', cas: 'jen čas', adresa: 'adresa', monteri: 'montéři',
-    cena: 'cena', faktura: 'číslo faktury', splatnost: 'splatnost', podpis: 'váš podpis', polozky: 'produkty s rozměry po řádcích', dodavatel: 'název dodavatele', vada: 'popis závady', faktura_dodavatele: 'číslo faktury od dodavatele' };
+    cena: 'cena', platba: 'poslední platba', zbyva: 'kolik zbývá doplatit', zaloha: 'výše zálohy', zaloha_cislo: 'číslo zálohové faktury', zaloha_splatnost: 'splatnost zálohy', faktura: 'číslo faktury', splatnost: 'splatnost', podpis: 'váš podpis', polozky: 'produkty s rozměry po řádcích', dodavatel: 'název dodavatele', vada: 'popis závady', faktura_dodavatele: 'číslo faktury od dodavatele' };
 
   /* Co se má u výrobku zaměřit. Řádek je jeden údaj, hvězdička = povinný, za dvojtečkou výběr, „(mm)“ = číslo. Šířka a výška jsou povinné vždy. */
   const FORMS = [
@@ -110,6 +111,66 @@
   }
 
   /** Zakázka se uzavře sama, když je práce hotová a zaplacená, nebo se za ni neplatí. Datum uzavření je steps.dokonceno. */
+  /* Platby: { id, on, amount, pay, note }. Zaplaceno se odškrtne samo, jakmile platby pokryjí cenu (paidAuto), nebo ručně bez částek. */
+  const paid = (c) => c.payments.reduce((sum, p) => sum + p.amount, 0);
+  /** Kolik zbývá doplatit. Bez ceny se to neví (null), po ručním Zaplaceno už nic. */
+  const rest = (c) => (c.free || c.steps.zaplaceno ? 0 : c.price === null ? null : Math.max(0, c.price - paid(c)));
+  const covered = (c) => Boolean(c.payments.length) && c.price !== null && paid(c) >= c.price;
+  const partPaid = (c) => !c.free && !c.steps.zaplaceno && c.payments.length > 0 && !covered(c);
+  /* Záloha: { amount, no, issuedOn, dueOn }. Faktura se vystavuje v iDokladu. Zaplacená je, jakmile platby pokryjí její částku. */
+  /** '' = bez zálohy, nova = ještě nevystavená, vystavena, zaplacena. */
+  const depositState = (c) => (!c.deposit || c.section === 'poptavka' || c.section === 'servis' ? '' : c.steps.zaplaceno || paid(c) >= c.deposit.amount ? 'zaplacena' : c.free ? '' : c.deposit.issuedOn ? 'vystavena' : 'nova');
+  const waitsDeposit = (c) => !c.cancelled && ['nova', 'vystavena'].includes(depositState(c));
+  function depositPaidOn(c) {
+    let sum = 0;
+    return c.payments.find((p) => { sum += p.amount; return sum >= c.deposit.amount; })?.on ?? c.steps.zaplaceno ?? '';
+  }
+  /** Zapíše zálohu, prázdná data ji zruší. Už zapsané platby zůstanou. */
+  function setDeposit(s, c, data) {
+    if (!data) {
+      log(s, c, `Zrušena záloha ${kc(c.deposit.amount)}`);
+      c.deposit = null;
+      return;
+    }
+    if (!(data.amount > 0)) throw new UserError('Napište částku zálohy, nebo procento z ceny.');
+    if (c.price !== null && data.amount > c.price) throw new UserError('Záloha je vyšší než cena zakázky.');
+    const old = c.deposit;
+    c.deposit = { amount: data.amount, no: data.no ?? '', issuedOn: data.issuedOn ?? '', dueOn: data.dueOn ?? '' };
+    log(s, c, `${old ? 'Upravena záloha' : 'Záloha'} ${kc(data.amount)}${data.no ? `, faktura ${data.no}` : ''}${data.issuedOn ? `, vystavená ${d(data.issuedOn)}` : ', zatím nevystavená'}${data.dueOn ? `, splatná ${d(data.dueOn)}` : ''}`);
+  }
+  function syncPaid(c) {
+    if (c.section === 'poptavka') return;
+    if (covered(c)) {
+      if (c.section !== 'servis') c.steps.zaplaceno = c.paidAuto || !c.steps.zaplaceno ? c.payments.map((p) => p.on).sort().at(-1) : c.steps.zaplaceno;
+      c.paidAuto = true;
+    } else if (c.paidAuto) {
+      delete c.steps.zaplaceno;
+      c.paidAuto = false;
+    }
+    syncDone(c);
+  }
+  /** Zapíše novou platbu, nebo upraví zapsanou (id). */
+  function setPayment(s, c, { id = 0, on, amount, pay, note = '' }) {
+    if (!(amount > 0)) throw new UserError('Napište, kolik zákazník zaplatil.');
+    if (!PAYS[pay]) throw new UserError('Vyberte, jestli hotově, nebo převodem.');
+    const old = c.payments.find((p) => p.id === id);
+    if (id && !old) throw new UserError('Platba už neexistuje.');
+    const p = old ?? { id: newId(s) };
+    Object.assign(p, { on: on || today(), amount, pay, note });
+    if (!old) c.payments.push(p);
+    c.payments.sort((a, b) => a.on.localeCompare(b.on) || a.id - b.id);
+    log(s, c, `${old ? 'Upravena platba' : 'Platba'} ${kc(amount)} ${PAYS[pay].toLowerCase()}, ${d(p.on)}${note ? `, ${note}` : ''}`);
+    syncPaid(c);
+    return p;
+  }
+  function dropPayment(s, c, id) {
+    const p = c.payments.find((x) => x.id === id);
+    if (!p) throw new UserError('Platba už neexistuje.');
+    c.payments = c.payments.filter((x) => x !== p);
+    log(s, c, `Smazána platba ${kc(p.amount)} ${PAYS[p.pay].toLowerCase()}, ${d(p.on)}`);
+    syncPaid(c);
+  }
+
   function syncDone(c) {
     // Servis se uzavře hned vyřešením, na placení nečeká.
     if (c.section === 'servis') {
@@ -121,7 +182,7 @@
   }
 
   /** plannedKind = co se v termínu dělá, extra = další a minulé návštěvy, again = nedokončeno a čeká na nový termín. */
-  const NEW_FIELDS = { plannedKind: '', extra: [], again: null, pay: '', cancelReason: '', cancelledOn: '', origin: 0, claim: false, part: null, complaints: [] };
+  const NEW_FIELDS = { plannedKind: '', extra: [], again: null, pay: '', cancelReason: '', cancelledOn: '', origin: 0, claim: false, part: null, complaints: [], payments: [], paidAuto: false, deposit: null };
   /** Servis nemá zaměření, fakturaci ani placení jako kroky. Co bylo rozdělané, se přenese do nových stavů. */
   function simplifyService(c) {
     const { zamereno, fap, fav, zaplaceno, montaz } = c.steps;
@@ -271,6 +332,11 @@
       for (const k of new Set([...Object.keys(was.params ?? {}), ...Object.keys(i.params ?? {})])) put(`${name}, ${k.toLowerCase()}`, was.params?.[k], i.params?.[k]);
       put(`${name}, dodavatel`, supplier(was.supplier), supplier(i.supplier));
     }
+    if (a.deposit && b.deposit) for (const [label, show] of [['částka', (x) => kc(x.amount)], ['číslo faktury', (x) => x.no], ['vystavená', (x) => d(x.issuedOn)], ['splatnost', (x) => d(x.dueOn)]]) put(`Záloha, ${label}`, show(a.deposit), show(b.deposit));
+    for (const p of b.payments) {
+      const was = a.payments.find((x) => x.id === p.id);
+      if (was) for (const [label, show] of [['částka', (x) => kc(x.amount)], ['datum', (x) => d(x.on)], ['způsob', (x) => PAYS[x.pay]], ['poznámka', (x) => x.note]]) put(`Platba, ${label}`, show(was), show(p));
+    }
     for (const p of b.purchases) {
       const was = a.purchases.find((x) => x.id === p.id);
       if (!was) continue;
@@ -372,6 +438,7 @@
         old.plannedKind = '';
       }
       settle(old);
+      syncPaid(old);
       log(s, old, 'Upraveny údaje');
       return old;
     }
@@ -396,7 +463,7 @@
     const seq = nextSeq(s, target, year);
     Object.assign(c, { section: target, year, seq, cancelled: false, part: null });
     if (target === 'servis') simplifyService(c);
-    syncDone(c);
+    syncPaid(c);
     log(s, c, `${from} → ${SECTIONS[target].one} ${numberOf(c)}`);
     syncPurchases(s, c);
     return c;
@@ -450,6 +517,7 @@
   }
   /** Rozpracovaný krok jako „1 ze 2“, jinak prázdné. */
   function partial(c, step) {
+    if (step === 'zaplaceno') return partPaid(c) ? kc(paid(c)) : '';
     const [n, all] = progress(c, step);
     return n && n < all ? `${n} ${all < 5 ? 'ze' : 'z'} ${all}` : '';
   }
@@ -736,7 +804,9 @@
     for (const [k, label] of [['objednano', 'Objednáno'], ['fap', 'Faktury'], ['dorazilo', 'Zboží']]) {
       if (partial(c, k) && keys.indexOf(last) <= keys.indexOf(k)) return [`${label} ${partial(c, k)}${early}`, 'part'];
     }
+    if (waitsDeposit(c) && !c.steps.objednano && keys.indexOf(last) <= keys.indexOf('zamereno')) return [depositState(c) === 'nova' ? 'Vystavit zálohu' : 'Čeká na zálohu', 'part'];
     if (!last) return early ? ['Zaplaceno předem', 'run'] : ['Nové', 'new'];
+    if (c.steps.montaz && partPaid(c)) return ['Částečně zaplaceno', 'part'];
     if (last === 'termin') return [`Montáž ${d(c.steps.termin)}${early}`, 'plan'];
     return [STEPS[c.section][last] + early, 'run'];
   }
@@ -978,7 +1048,10 @@
         continue;
       }
       if (!planDone(c)) {
-        if (!c.again && toOrder(c) && passed(c.part?.on ?? c.steps.zamereno, days.objednat)) add('objednat', c.part?.on ?? c.steps.zamereno, c.part ? 'Díl ještě není objednaný' : partial(c, 'objednano') ? 'Zbývá objednat u dalšího dodavatele' : 'Zaměřeno, ale neobjednáno');
+        const advance = depositState(c);
+        if (advance === 'nova') add('zaloha', c.receivedOn, 'Záloha ještě není vystavená');
+        else if (advance === 'vystavena' && c.deposit.dueOn && c.deposit.dueOn < now) add('zaloha', c.deposit.dueOn, `Záloha po splatnosti ${d(c.deposit.dueOn)}`);
+        if (!advance.startsWith('v') && !c.again && toOrder(c) && passed(c.part?.on ?? c.steps.zamereno, days.objednat)) add('objednat', c.part?.on ?? c.steps.zamereno, c.part ? 'Díl ještě není objednaný' : partial(c, 'objednano') ? 'Zbývá objednat u dalšího dodavatele' : 'Zaměřeno, ale neobjednáno');
         if (!c.steps.dorazilo) {
           const rows = c.purchases.length ? c.purchases : [{ orderedOn: c.steps.fap ? '' : c.steps.objednano }];
           const waits = rows.filter((p) => p.orderedOn && !p.arrivedOn).map((p) => [p.dueOn || addDays(p.orderedOn, days.dodani), p]).filter(([due]) => due < now).sort()[0];
@@ -992,7 +1065,7 @@
       } else if (c.section === 'servis') {
         if (toInvoice(c)) add('fakturovat', c.steps.montaz, 'Platí převodem, vystavit fakturu');
       } else if (c.steps.montaz && !c.steps.fav && !c.steps.zaplaceno && !c.free && passed(c.steps.montaz, days.fakturovat)) add('fakturovat', c.steps.montaz, 'Hotovo, chybí faktura');
-      if (c.section !== 'servis' && c.steps.fav && !c.steps.zaplaceno && !c.free && invoiceDue(s, c) < now) add('splatnost', invoiceDue(s, c), `Faktura po splatnosti ${d(invoiceDue(s, c))}`);
+      if (c.section !== 'servis' && c.steps.fav && !c.steps.zaplaceno && !c.free && invoiceDue(s, c) < now) add('splatnost', invoiceDue(s, c), `Faktura po splatnosti ${d(invoiceDue(s, c))}${partPaid(c) && rest(c) ? `, zbývá ${kc(rest(c))}` : ''}`);
       const due = serviceDue(s, c);
       if (due && addDays(due, -30) <= now) add('servis', due, `Pravidelný servis ${d(due)}`);
     }
@@ -1048,11 +1121,11 @@
   function mail(s, c, key, purchase = null, claims = []) {
     const day = c.plannedOn && `${at(c.plannedOn).toLocaleDateString('cs-CZ', { weekday: 'long' })} ${d(c.plannedOn)}`;
     const invoices = [...new Set(claims.map((x) => x.invoice).filter(Boolean))];
-    // {zbyva} už není v nabídce, ale může zůstat ve vlastní šabloně: její řádek se vynechá.
     const v = {
       produkty: goods(c) || CATEGORIES[c.category].toLowerCase(), cislo: numberOf(c), zakaznik: c.customer, den: d(c.plannedOn), cas: c.plannedTime,
       termin: day && day + (c.plannedTime ? ` v ${c.plannedTime}` : ''), adresa: c.address, monteri: c.users.map((id) => s.users.find((u) => u.id === id)?.name).filter(Boolean).join(', '),
-      cena: c.price === null ? '' : kc(c.price), zbyva: '', faktura: c.invoiceNo, splatnost: d(invoiceDue(s, c)), podpis: s.settings.signature,
+      zaloha: c.deposit ? kc(c.deposit.amount) : '', zaloha_cislo: c.deposit?.no ?? '', zaloha_splatnost: c.deposit ? d(c.deposit.dueOn) : '',
+      cena: c.price === null ? '' : kc(c.price), zbyva: partPaid(c) && rest(c) ? kc(rest(c)) : '', platba: c.payments.length ? kc(c.payments.at(-1).amount) : '', faktura: c.invoiceNo, splatnost: d(invoiceDue(s, c)), podpis: s.settings.signature,
       // Víc reklamovaných kusů: závada je přímo u každého z nich a řádek s {vada} se vynechá.
       vada: claims.length === 1 ? claims[0].text : '', faktura_dodavatele: invoices.length === 1 ? invoices[0] : '',
       polozky: claims.length ? claimLines(c, claims, invoices.length > 1) : itemLines(purchase ? itemsOf(c, purchase) : c.items), dodavatel: purchase ? s.suppliers.find((x) => x.id === purchase.supplier)?.name ?? '' : '',
@@ -1106,6 +1179,8 @@
       montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
       fakturovat: ['K fakturaci', (c) => !c.cancelled && (toInvoice(c) || (larger(c) && !c.free && c.steps.montaz && !c.steps.fav && !c.steps.zaplaceno))],
       nezaplaceno: ['Nezaplaceno', (c) => larger(c) && !c.free && (c.steps.fav || c.steps.montaz) && !c.steps.zaplaceno],
+      zaloha: ['Čeká na zálohu', (c) => job(c) && waitsDeposit(c)],
+      castecne: ['Částečně zaplaceno', (c) => job(c) && !c.cancelled && partPaid(c)],
       ...(section ? {} : { ...CLOSED, vse: ['Vše', () => true] }),
     };
     return all;
@@ -1120,7 +1195,7 @@
       ['Číslo', [numberOf(c), c.inqSeq && formatNumber('poptavka', c.inqYear, c.inqSeq)].filter(Boolean).join(' ')],
       ['Zákazník', c.customer], ['Kontaktní osoba', c.contact], ['Telefon', c.phone], ['E-mail', c.email], ['Adresa', c.address],
       ['Požadavek', c.description], ['Sekce', SECTIONS[c.section].one], ['Kategorie', kind(c)], ['Stav', status(c)[0]],
-      ['Vydaná faktura', c.invoiceNo], ['Platba', PAYS[c.pay]], ['Důvod zrušení', c.cancelReason], ['Termín', c.plannedOn && d(c.plannedOn)], ['Cena', c.price ? String(c.price) : ''],
+      ['Vydaná faktura', c.invoiceNo], ['Platba', PAYS[c.pay]], ['Důvod zrušení', c.cancelReason], ['Termín', c.plannedOn && d(c.plannedOn)], ['Cena', c.price ? String(c.price) : ''], ...c.payments.map((p) => ['Platba', `${p.amount} ${p.note}`.trim()]), ['Zálohová faktura', c.deposit?.no ?? ''],
       ...c.users.map((id) => ['Montér', user(id)]),
       ...c.items.flatMap((i) => [['Produkt', [i.name, i.place].filter(Boolean).join(', ')], ['Kategorie', kind(i)],
         ['Rozměr', i.width || i.height ? `${i.width ?? '?'} × ${i.height ?? '?'}` : ''], ['Poznámka k produktu', i.note], ['Zaměření', Object.entries(i.params ?? {}).map((x) => x.join(': ')).join(', ')]]),
@@ -1291,6 +1366,23 @@
     if (late) late.purchases[0].dueOn = today(-2);
     const unpaid = fresh.find((c) => c.steps.fav && !c.steps.zaplaceno);
     if (unpaid) unpaid.invoiceDue = today(-3);
+    // Platby: zaplacené zakázky mají částky, jedna ve dvou splátkách, někdo zaplatil jen část nebo dal peníze předem.
+    const pays = (c, parts) => { for (const [on, amount, pay, note] of parts) if (amount > 0) c.payments.push({ id: newId(s), on, amount, pay, note: note ?? '' }); syncPaid(c); };
+    fresh.filter((c) => c.price && c.steps.zaplaceno).forEach((c, i) => {
+      const [on, half] = [c.steps.zaplaceno, Math.round(c.price / 200) * 100];
+      pays(c, i % 3 === 1 ? [[c.steps.zamereno || on, half, 'prevodem', 'předem'], [on, c.price - half, 'hotove']] : [[on, c.price, c.pay || 'prevodem']]);
+    });
+    const part = (c, note) => c && pays(c, [[today(-2), Math.round(c.price / 200) * 100, c.pay || 'hotove', note]]);
+    const jobs = fresh.filter((c) => c.price && ['zakazka', 'horrman'].includes(c.section) && !c.steps.zaplaceno && !c.free);
+    part(jobs.find((c) => c !== unpaid && c.steps.montaz));
+    // Zálohy: zaplacená, čekající na zaplacení a po splatnosti.
+    const advance = (c, issued, due, no) => c && setDeposit(s, c, { amount: Math.round(c.price / 200) * 100, no, issuedOn: today(issued), dueOn: today(due) });
+    const before = jobs.find((c) => c.steps.objednano && !c.steps.montaz);
+    advance(before, -9, 5, 'ZAL20260011');
+    part(before, 'záloha');
+    const waiting = jobs.filter((c) => c.steps.zamereno && !c.steps.objednano && !c.steps.montaz);
+    advance(waiting[0], -3, 11, 'ZAL20260012');
+    advance(waiting[1], -18, -4, 'ZAL20260010');
     // Starší hotová vrata mají roční servis, dvěma se blíží.
     fresh.filter((c) => c.category === 'vrata' && c.steps.dokonceno).forEach((c, i) => Object.assign(c, { serviceEvery: 12, serviceOn: [today(-4), today(12)][i] ?? '' }));
     for (const [section, goods, age, why] of [['poptavka', G[4], 12, 'Vybral jinou firmu'], ['poptavka', G[2], 20, 'Cena: dostal levnější nabídku'], ['poptavka', G[6], 26, 'Cena'], ['poptavka', G[0], 9, 'Termín: chtěl to do týdne'], ['zakazka', G[1], 5, 'Rozmyslel si to'], ['zakazka', G[4], 8, 'Rozmyslel si to']]) {
@@ -1337,7 +1429,7 @@
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,

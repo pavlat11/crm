@@ -243,3 +243,5 @@ body{padding:0 0 calc(70px + env(safe-area-inset-bottom))}
 .iacts{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 @media(max-width:760px){.iacts{display:contents}.iacts>:not(.edit){grid-column:2/-1;justify-self:start}}
 .iacts .pill{flex:none;max-width:none}.iacts .edit{flex:none}
+.money .full dd{color:var(--ok)}.money .due dd{color:var(--warn)}.paysum{display:flex;gap:6px;flex-wrap:wrap}.paysum b{margin-right:12px}.payments .okbox{margin:10px 0 0}.payments>p{margin:8px 0 0}
+.deposit{margin-bottom:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}.deposit .pill{margin-right:8px}.deposit .line{border-top:0}
