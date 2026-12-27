@@ -183,7 +183,7 @@ function pageOverview(q) {
   return ['prehled', h`<div class="head"><h1>Přehled</h1><div class="seg">
       <a href="#/?kdo=ja" ${mine ? raw('aria-current="true"') : ''}>Moje</a><a href="#/?kdo=vsichni" ${mine ? '' : raw('aria-current="true"')}>Celá firma</a></div></div>
     ${S.cases.length ? '' : h`<section class="card"><h2>Zkušební verze</h2><p>Vše, co zadáte, se ukládá jen v tomto prohlížeči. Nikdo jiný to nevidí a na jiném zařízení to nebude.</p>
-      <div class="actions"><button class="btn primary" data-do="ukazka">Vložit ukázkové zakázky</button><a class="btn" href="#/nova/poptavka">Založit první poptávku</a></div></section>`}
+      <div class="actions"><button class="btn primary" data-do="ukazka">Vložit ukázková data</button><a class="btn" href="#/nova/poptavka">Založit první poptávku</a></div></section>`}
     <ul class="queue">${tiles.map(([s, stav, l, path]) => {
       const n = CRM.search(S, s, { stav, kdo: who }).length;
       return h`<li><a href="${href(path, { stav, kdo: who })}" class="${n ? '' : 'zero'}"><b>${n}</b><span>${l}</span></a></li>`;
@@ -347,6 +347,8 @@ function pageSettings() {
     <section class="card"><h2>Data v tomto prohlížeči</h2><p>Smazáním dat prohlížeče o záznamy přijdete. Do souboru si je můžete uložit nebo přenést na jiné zařízení.</p>
       <div class="actions"><button class="btn" data-do="zaloha">Uložit do souboru</button><button class="btn" data-do="vybrat">Načíst ze souboru</button><button class="btn danger" data-do="vymazat" data-confirm="Opravdu smazat všechny záznamy, fotky i nastavení? Nejde to vrátit.">Smazat vše</button></div>
       <input type="file" id="soubor" accept=".json,application/json" hidden></section>
+    <section class="card"><h2>Ukázková data</h2><p>Přidá asi 60 vymyšlených poptávek, zakázek a servisů k tomu, co už v CRM je.</p>
+      <button class="btn" data-do="ukazka">Vložit ukázková data</button></section>
     <section class="card"><h2>Koš</h2>${trash.length ? '' : h`<p class="empty">Koš je prázdný.</p>`}
       ${trash.map((c) => h`<div class="line"><div><b>${CRM.numberOf(c)} ${c.customer}</b></div><button class="link" data-do="obnovit" data-row="${c.id}">Obnovit</button></div>`)}</section>
   </div></div>`];
@@ -383,7 +385,7 @@ function render() {
   scrollTo(0, keep);
 }
 function go(hash) {
-  if (location.hash === hash) render();
+  if (location.hash === hash) onNavigate();
   else location.hash = hash; // překreslí hashchange
 }
 let pendingFlash = null;
@@ -438,7 +440,7 @@ function dropPhotos(c, ph, test) {
 const ACTIONS = {
   hledat: (el, f) => { go(href('vse', { q: text(f, 'q') })); return null; },
   filtr: (el, f) => { go(href(el.dataset.path, Object.fromEntries(f))); return null; },
-  async ukazka() { await change((s) => CRM.addSamples(s)); return 'Ukázkové zakázky jsou vložené. Smažete je v Nastavení.'; },
+  async ukazka() { await change((s) => CRM.addSamples(s)); pendingFlash = 'Ukázková data jsou vložená. Smažete je v Nastavení tlačítkem „Smazat vše“.'; go('#/?kdo=vsichni'); return null; },
   async ulozit(el, f) {
     const id = Number(el.dataset.id);
     const data = { ...category(f), users: f.getAll('users').map(Number), price: whole(f, 'price', 'Cena') };

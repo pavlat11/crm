@@ -230,37 +230,100 @@
       : b.receivedOn.localeCompare(a.receivedOn) || b.id - a.id));
   }
 
-  /** Vymyšlené záznamy na vyzkoušení. */
+  /* Vymyšlené záznamy na vyzkoušení. Telefony 601 000 xxx a firmy „Vzor“ či „Ukázka“ nejsou skutečné. */
+  const SAMPLE_NAMES = ['Jana Ukázková', 'Karel Příklad', 'Eva Zkušební', 'Petr Zkouška', 'Vzorová stavební s.r.o.', 'Ukázka a.s.', 'Lenka Testová', 'Milan Vzorek',
+    'Hana Příkladová', 'Autoservis Ukázka', 'Tomáš Modelový', 'Alena Cvičná', 'Základní škola Vzorov', 'Josef Pokusný', 'Ivana Názorná', 'Penzion Příklad',
+    'Radek Vzorný', 'Zemědělské družstvo Vzorov', 'Marie Zkušená', 'David Ukázka', 'Truhlárna Vzorek', 'Monika Příkladná', 'Bytové družstvo Ukázka', 'Pavel Testovací',
+    'Zdeňka Vzorová', 'Sklad Příklad s.r.o.', 'Ondřej Zkušební', 'Věra Modelová'];
+  const SAMPLE_TOWNS = ['Tábor', 'Písek', 'Milevsko', 'Bechyně', 'Soběslav', 'Sezimovo Ústí', 'Planá nad Lužnicí', 'Mladá Vožice', 'Chýnov', 'Benešov'];
+  const SAMPLE_STREETS = ['Vzorová', 'Ukázková', 'Příkladná', 'Testovací', 'Zkušební'];
+  const SAMPLE_PLACES = ['kuchyň', 'obývací pokoj', 'ložnice', 'dětský pokoj', 'pracovna', 'koupelna'];
+  // [kategorie, typ, produkt, požadavek, dodavatelé, šířka, výška, cena za kus]
+  const SAMPLE_GOODS = [
+    ['vnitrni', '', 'Plisé', 'Plisé do oken, barva krémová.', 'Climax', 900, 1400, 2900],
+    ['vnitrni', '', 'Horizontální žaluzie', 'Žaluzie do plastových oken, bílé.', 'Climax', 1200, 1350, 1100],
+    ['venkovni', '', 'Venkovní žaluzie Z90', 'Venkovní žaluzie na motor, antracit.', 'Climax', 1800, 2200, 14500],
+    ['vnitrni', '', 'Látková roleta den a noc', 'Rolety den a noc, vzorník ukázat u zákazníka.', 'Suys', 800, 1300, 1900],
+    ['venkovni', '', 'Screenová roleta', 'Screen na jižní stranu, šedá látka.', 'Alfa', 2400, 2300, 16900],
+    ['ostatni', '', 'Síť proti hmyzu', 'Sítě do oken a jedna do balkonových dveří.', 'Climax', 700, 1200, 950],
+    ['vrata', 'montaz', 'Sekční garážová vrata', 'Nová garážová vrata s pohonem, stará demontovat.', 'Trido', 2500, 2125, 42000],
+    ['venkovni', '', 'Předokenní roleta', 'Předokenní rolety, ovládání na pásek.', 'Alupra', 1100, 1500, 6800],
+  ];
+  const SAMPLE_HORRMAN = [
+    ['vrata', 'montaz', 'Sekční vrata RenoMatic', 'Garážová vrata s pohonem, dva ovladače.', 'Hörmann', 2500, 2125, 39900],
+    ['vrata', 'montaz', 'Průmyslová sekční vrata', 'Vrata do haly s integrovanými dveřmi.', 'Hörmann', 4000, 4200, 118000],
+    ['vrata', 'servis', 'Pružiny k vratům', 'Výměna prasklé pružiny.', 'Hörmann', null, null, 5400],
+    ['ostatni', '', 'Vchodové dveře', 'Vchodové dveře, zaměřit po vybourání.', 'Hörmann', 1100, 2100, 56000],
+  ];
+  const SAMPLE_SERVICE = [
+    ['vrata', 'servis', 'Garážová vrata', 'Vrata nejdou zavřít, vyjíždějí z kolejnice.', 'Hörmann', null, null, 1800],
+    ['vrata', 'servis', 'Ovladač k vratům', 'Dva nové ovladače, dojet naprogramovat.', 'Hörmann', null, null, 2600],
+    ['vnitrni', '', 'Žaluzie', 'Prasklý řetízek u dvou žaluzií.', 'Climax', null, null, 600],
+    ['venkovni', '', 'Venkovní žaluzie', 'Motor nereaguje na ovladač.', 'Climax', null, null, 3900],
+    ['vrata', 'servis', 'Průmyslová vrata', 'Pravidelná roční kontrola vrat.', '', null, null, 3200],
+    ['ostatni', '', 'Markýza', 'Markýza se zasekává v půlce.', 'Alfa', null, null, 2200],
+  ];
+
   function addSamples(s) {
-    const user = (mark) => s.users.find((u) => u.mark === mark)?.id;
+    const crew = s.users.filter((u) => u.installer && u.active).map((u) => u.id);
     const supplier = (name) => s.suppliers.find((x) => x.name === name)?.id;
-    const add = (section, category, subtype, customer, phone, address, description, who, planned, sup) => {
-      const c = saveCase(s, 0, section, {
-        category, subtype, customer, phone, address, description, receivedOn: today(), plannedOn: planned === null ? '' : today(planned),
-        users: who.split('').map(user).filter(Boolean),
+    let n = 0;
+    let fap = 1001;
+
+    /** age = před kolika dny přišel, done = kolik obvyklých kroků má za sebou, plan = termín za kolik dní */
+    const add = (section, goods, age, done, plan = null, viaInquiry = false) => {
+      const i = n++;
+      const [category, subtype, product, description, sup, width, height, price] = goods;
+      const who = i % SAMPLE_NAMES.length;
+      const c = saveCase(s, 0, viaInquiry ? 'poptavka' : section, {
+        category, subtype, customer: SAMPLE_NAMES[who], phone: `601 000 ${pad(who + 1, 3)}`, email: who % 3 ? '' : `zakaznik${who + 1}@example.com`,
+        address: `${SAMPLE_STREETS[who % 5]} ${who * 7 + 3}, ${SAMPLE_TOWNS[who % 10]}`, description, receivedOn: today(-age),
+        plannedOn: plan === null ? '' : today(plan), plannedTime: plan === null ? '' : ['08:00', '10:30', '13:00', '15:30'][i % 4],
+        users: plan === null && !done ? [] : [...new Set([crew[i % crew.length], i % 4 ? undefined : crew[(i + 2) % crew.length]])].filter(Boolean),
       });
+      const stamp = (days) => { c.events[0].at = `${today(-days)} ${pad(8 + (i % 8))}:${pad((i * 13) % 60)}`; };
+      stamp(age);
+      const count = width ? 1 + (i % 3) : 1;
+      for (let k = 0; k < count; k++) {
+        c.items.push({
+          id: newId(s), category, subtype, name: product, place: category === 'vrata' ? 'garáž' : width ? SAMPLE_PLACES[(i + k) % 6] : '',
+          width: width && width + k * 150, height, qty: 1, note: k ? '' : ['', 'Ovládání vpravo.', 'Vrtat do rámu.', 'Pozor na parapet.'][i % 4],
+        });
+      }
       if (sup && supplier(sup)) c.purchases.push({ id: newId(s), supplier: supplier(sup), orderedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+      if (i % 4 === 1) { log(s, c, ['Volat předem.', 'Doma až po 15. hodině.', 'Klíče u sousedů.'][i % 3], 'poznamka'); stamp(age); }
+      if (viaInquiry) { convert(s, c.id, section); stamp(Math.max(0, age - 1)); }
+      if (section !== 'poptavka' && i % 5) c.price = price * count;
+
+      Object.keys(STEPS[section]).slice(0, done).forEach((step, k) => {
+        if (!c.purchases.length && (step === 'objednano' || step === 'fap')) return;
+        const ago = Math.max(0, Math.round(age - ((k + 1) * age) / (done + 1)));
+        const date = today(-ago);
+        if (step === 'fap') c.purchases.forEach((p) => Object.assign(p, { invoiceNo: String(fap + Math.floor(i / 4)), invoiceOn: date }));
+        if (step === 'fav') c.invoiceNo = `FAV${date.slice(0, 4)}${pad(i + 1, 4)}`;
+        if (step === 'zaplaceno' && c.price) { addPayment(s, c, { date, amount: c.price - paid(c), method: ['hotove', 'prevod', 'karta'][i % 3] }); stamp(ago); }
+        setStep(s, c, step, date);
+        stamp(ago);
+        if (step === 'objednano' && c.price > 8000) { addPayment(s, c, { date, amount: Math.round(c.price * 0.3 / 1000) * 1000, method: 'hotove', note: 'záloha' }); stamp(ago); }
+      });
       return c;
     };
-    const item = (c, category, name, place, width, height, qty = 1, note = '', subtype = '') =>
-      c.items.push({ id: newId(s), category, subtype, name, place, width, height, qty, note });
-    let c = add('poptavka', 'vnitrni', '', 'Jana Ukázková', '601 000 001', 'Vzorová 12, Tábor', 'Plisé do dvou oken v kuchyni, barva krémová.', 'B', 0, 'Climax');
-    item(c, 'vnitrni', 'Plisé', 'kuchyň, levé okno', 900, 1400, 1, 'Ovládání dole.');
-    item(c, 'vnitrni', 'Plisé', 'kuchyň, pravé okno', 1200, 1400);
-    convert(s, c.id, 'zakazka');
-    setStep(s, c, 'zamereno', today(-9));
-    setStep(s, c, 'objednano', today(-7));
-    addPayment(s, c, { date: today(-7), amount: 5000, method: 'hotove', note: 'záloha' });
-    c.price = 12400;
-    add('poptavka', 'venkovni', '', 'Karel Příklad', '601 000 002', 'Ukázková 5, Písek', 'Venkovní žaluzie, 3 okna, zaměřit.', 'V', 1);
-    add('poptavka', 'ostatni', '', 'Eva Zkušební', '601 000 003', '', 'Sítě do oken.', '', null);
-    c = add('horrman', 'vrata', 'montaz', 'Vzorová stavební s.r.o.', '601 000 004', 'Testovací 8, Milevsko', 'Sekční garážová vrata.', 'MG', 3, 'Hörmann');
-    item(c, 'vrata', 'Sekční vrata', 'garáž', 2500, 2125, 1, '', 'montaz');
-    add('servis', 'vrata', 'servis', 'Petr Zkouška', '601 000 005', 'Příkladná 3, Bechyně', 'Vrata nejdou zavřít.', 'M', -2);
-    c = add('zakazka', 'venkovni', '', 'Ukázka a.s.', '601 000 006', 'Vzor 1, Benešov', 'Screenové rolety.', 'A', -1, 'Alfa');
-    setStep(s, c, 'objednano', today(-20));
-    setStep(s, c, 'montaz', today(-1));
-    setStep(s, c, 'dokonceno', today(-1));
+    const G = SAMPLE_GOODS, H = SAMPLE_HORRMAN, V = SAMPLE_SERVICE;
+
+    // Nejdřív starší hotové, ať čísla jdou podle času.
+    [[82, 7], [76, 7], [71, 7], [64, 7], [58, 7], [51, 7], [47, 7], [41, 5], [36, 4], [31, 5], [27, 3], [24, 3], [21, 3], [18, 2], [15, 2], [12, 2], [9, 1], [7, 1], [4, 0], [2, 0]]
+      .forEach(([age, done], i) => add('zakazka', G[i % 8], age, done, done >= 4 ? null : [0, 1, 1, 2, 3, 5, 6, 8, null, null][i % 10], i % 3 !== 0));
+    [[70, 7], [62, 7], [49, 7], [38, 5], [29, 3], [22, 2], [16, 2], [10, 1], [5, 0], [3, 0]]
+      .forEach(([age, done], i) => add('horrman', H[i % 4], age, done, done >= 5 ? null : [0, 2, 4, 7, 9, null][i % 6], i % 2 === 0));
+    [[55, 6], [44, 6], [33, 6], [25, 4], [19, 3], [14, 2], [11, 1], [8, 0], [6, 0], [4, 0], [2, 0], [1, 0]]
+      .forEach(([age, done], i) => add('servis', V[i % 6], age, done, done >= 4 ? null : [-2, 0, 1, 3, -1, 2, 6, 4, null][i % 9], i % 2 === 1));
+    [[20, 3], [17, 3], [13, 2], [11, 2], [9, 2], [7, 1], [6, 1], [5, 1], [3, 1], [2, 0], [1, 0], [1, 0], [0, 0], [0, 0]]
+      .forEach(([age, done], i) => add('poptavka', i % 5 === 4 ? H[0] : i % 5 === 3 ? V[i % 6] : G[(i * 3) % 8], age, done, done >= 2 ? null : [1, 2, 4, 5][i % 4]));
+    for (const [section, goods, age, why] of [['poptavka', G[4], 1, 'zákazník vybral jinou firmu'], ['zakazka', G[1], 1, 'zákazník si to rozmyslel']]) {
+      const c = add(section, goods, age, 1);
+      c.cancelled = true;
+      log(s, c, `Zrušeno: ${why}`);
+    }
   }
 
   const api = {

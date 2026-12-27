@@ -72,5 +72,11 @@ test('nezaplacené a hledání', () => {
 test('ukázková data jdou založit', () => {
   const s = M.emptyState();
   M.addSamples(s);
-  eq(s.cases.length, 6);
+  eq(s.cases.length, 58);
+  for (const k of ['poptavka', 'zakazka', 'horrman', 'servis']) eq(M.search(s, k, {}).length > 5, true);
+  for (const stav of ['objednat', 'fap', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
+  for (const kat of Object.keys(M.CATEGORIES)) eq(M.search(s, '', { kat }).length > 3, true);
+  for (const c of s.cases) for (const x of [c.receivedOn, ...Object.values(c.steps)]) eq(x <= M.today(), true);
+  M.addSamples(s); // podruhé nesmí narazit na obsazená čísla
+  eq(new Set(s.cases.map(M.numberOf)).size, 116);
 });
