@@ -1070,9 +1070,10 @@ function pageDay(q) {
   const own = u.id === S.me;
   const mine = CRM.allVisits(S).filter((c) => c.users.includes(u.id));
   const list = mine.filter((c) => c.plannedOn === day).sort(byTime);
-  const left = list.filter((c) => !CRM.planDone(c)).length;
-  const firstOpen = list.find((c) => !CRM.planDone(c));
-  const timed = list.filter((c) => c.plannedTime);
+  // Nahoře jen to, co zbývá. Hotové je sbalené dole.
+  const todo = list.filter((c) => !CRM.planDone(c));
+  const ready = list.filter(CRM.planDone);
+  const timed = (todo.length ? todo : list).filter((c) => c.plannedTime);
   const off = CRM.awayOn(S, u.id, day);
   const old = day === today() ? mine.filter(CRM.overdue).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn)) : [];
   const next = mine.filter((c) => c.plannedOn > day && !CRM.planDone(c)).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn))[0];
@@ -1083,8 +1084,9 @@ function pageDay(q) {
       ${day === today() ? '' : h`<a class="btn small" href="${to(today())}">Dnes</a>`}<span class="dayacts">${dayRoute(list)}<button class="btn small" data-print="${day}" data-kind="den" data-who="${u.id}" title="Vytisknout den nebo týden">${icon('tisk')}Tisk</button></span></div>
     ${off ? h`<p class="warnbox">${own ? 'Máte' : 'Má'} zapsané volno: ${CRM.AWAY[off.kind].toLowerCase()} do ${d(off.to)}</p>` : ''}
     ${old.length ? h`<details class="olddays" open><summary>Nedokončené z minulých dnů <small>${old.length}</small></summary><div class="agenda">${old.map((c) => jobCard(c, 1))}</div></details>` : ''}
-    ${list.length ? h`<p class="daysum"><b>${left ? `Zbývá ${left} z ${list.length}` : 'Vše hotovo'}</b>${timed.length ? `${timed[0].plannedTime} až ${clock(Math.max(...timed.map((c) => spanOf(c)[1])) % 1440)}` : ''}</p>
-      <div class="agenda">${list.map((c, i) => h`${gapBefore(list, i)}${jobCard(c, c === firstOpen ? 0 : 1)}`)}</div>`
+    ${list.length ? h`<p class="daysum"><b>${todo.length ? `Zbývá ${todo.length} z ${list.length}` : 'Vše hotovo'}</b>${timed.length ? `${timed[0].plannedTime} až ${clock(Math.max(...timed.map((c) => spanOf(c)[1])) % 1440)}` : ''}</p>
+      <div class="agenda">${todo.map((c, i) => h`${gapBefore(todo, i)}${jobCard(c, i)}`)}</div>
+      ${ready.length ? h`<details class="donejobs" data-fold="hotove" ${folds.get('hotove') ? 'open' : ''}><summary>Hotové <small>${ready.length}</small></summary><div class="agenda">${ready.map((c) => jobCard(c, 1))}</div></details>` : ''}`
     : h`<p class="empty">Na tento den nic není.${next ? h` Nejbližší termín je <a href="${to(next.plannedOn)}">${dayName(next.plannedOn).toLowerCase()}</a>.` : ''}</p>`}`];
 }
 /** Volno mezi dvěma zakázkami, aspoň půl hodiny, nebo jejich překryv. */

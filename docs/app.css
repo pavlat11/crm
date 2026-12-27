@@ -286,3 +286,4 @@ body{padding:0 0 calc(70px + env(safe-area-inset-bottom))}
 @media(max-width:1020px){.planner{grid-template-columns:minmax(0,1fr)}.tray{position:static}.tray>div{max-height:none}.tray section,.tray details[open]{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.tray h3,.tray details summary,.tray .hint{grid-column:1/-1}}
 @media(max-width:760px){.job>.jobbody{grid-template-columns:minmax(0,1fr)}.jacts{order:-1}.dayacts{margin-left:0}.daynav{flex:1 0 100%;justify-content:space-between}.job summary{gap:12px}.jtime{flex-basis:56px}.agap{padding-left:84px}.tray>summary{padding:14px}.tray section,.tray details[open]{grid-template-columns:minmax(0,1fr)}#hlaska{bottom:86px}}
 .agap.bad{color:var(--bad);font-weight:600}
+.donejobs{max-width:860px;margin-top:18px;color:var(--soft)}
