@@ -307,6 +307,15 @@ const CAL_VIEWS = { tyden: 'Týden', dva: '14 dní', mesic: 'Měsíc' };
 const calKey = 'crm-kalendar';
 /* Filtr kalendáře platí, dokud ho člověk nezruší. Prázdný výběr znamená všechno, montér 0 je „bez montéra“. */
 const CAL_STATES = { otevrene: ['Nehotové', (c) => !CRM.planDone(c)], hotove: ['Hotové', CRM.planDone], kolize: ['Jen s kolizí', (c) => CRM.clashes(S, c).length > 0], bezcasu: ['Bez času', (c) => !c.plannedTime] };
+const axisKey = 'crm-kalendar-osa'; // „dny“ = dny v řádcích, montéři ve sloupcích
+const DAY_HOURS = 8;
+const hoursOf = (list) => list.reduce((sum, c) => sum + (c.plannedHours || S.settings.hours), 0);
+const hrs = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} h`;
+/** Vytížení za den: počet zakázek, hodiny a pruh, který je plný při osmi hodinách. */
+function loadBar(list) {
+  const n = hoursOf(list);
+  return h`<span class="loadbar ${n > DAY_HOURS ? 'over8' : n > DAY_HOURS * 0.75 ? 'full' : ''}" title="${list.length}× práce, ${hrs(n)} z ${DAY_HOURS} h"><b>${list.length}×</b> ${hrs(n)}<i style="--w:${Math.min(100, Math.round((n / DAY_HOURS) * 100))}%"></i></span>`;
+}
 const calFilterKey = 'crm-kalendar-filtr';
 function calFilter() {
   let f = {};
@@ -315,6 +324,7 @@ function calFilter() {
 }
 function pageCalendar(q) {
   const view = CAL_VIEWS[localStorage.getItem(calKey)] ? localStorage.getItem(calKey) : 'tyden';
+  const byDay = localStorage.getItem(axisKey) === 'dny';
   const day0 = /^\d{4}-\d\d-\d\d$/.test(q.den) ? q.den : today();
   const first = `${day0.slice(0, 7)}-01`; // první den měsíce
   const start = CRM.monday(view === 'mesic' ? first : day0);
@@ -339,14 +349,18 @@ function pageCalendar(q) {
   const pairs = [...new Map(cases.flatMap((c) => CRM.clashes(S, c).map((x) => (x.id > c.id ? [c, x] : [x, c]))).map((x) => [`${x[0].id}-${x[1].id}`, x])).values()];
   const short = (day) => new Date(`${day}T12:00`).toLocaleDateString('cs-CZ', { weekday: 'short' });
   return ['kalendar', h`<div class="head"><h1>Kalendář <small>${title}</small></h1>
-      <div class="calnav"><div class="seg">${map(CAL_VIEWS, (k, l) => h`<button data-do="kalendar" data-view="${k}" ${k === view ? raw('aria-pressed="true"') : ''}>${l}</button>`)}</div><div class="seg"><a href="${href('kalendar', { den: step(-1) })}" aria-label="Předchozí období">‹</a><a href="#/kalendar">Dnes</a><a href="${href('kalendar', { den: step(1) })}" aria-label="Další období">›</a></div></div></div>
+      <div class="calnav"><div class="seg axis"><button data-do="osa" data-axis="" ${byDay ? '' : raw('aria-pressed="true"')}>${view === 'mesic' ? 'Mřížka' : 'Montéři v řádcích'}</button><button data-do="osa" data-axis="dny" ${byDay ? raw('aria-pressed="true"') : ''}>Dny v řádcích</button></div><div class="seg">${map(CAL_VIEWS, (k, l) => h`<button data-do="kalendar" data-view="${k}" ${k === view ? raw('aria-pressed="true"') : ''}>${l}</button>`)}</div><div class="seg"><a href="${href('kalendar', { den: step(-1) })}" aria-label="Předchozí období">‹</a><a href="#/kalendar">Dnes</a><a href="${href('kalendar', { den: step(1) })}" aria-label="Další období">›</a></div></div></div>
     <div class="calfilter"><div class="chiprow" role="group" aria-label="Montéři">${crew.map((u) => chip('kdo', u.id, h`${badge(u)}${u.name}`))}${chip('kdo', 0, 'Bez montéra')}</div>
       <div class="chiprow"><span role="group" aria-label="Kategorie">${map(CATEGORIES, (k, l) => chip('kat', k, h`${icon(k)}${l}`))}</span><span role="group" aria-label="Druh práce">${['montaz', 'servis', 'zamereni'].map((k) => chip('druh', k, h`<i class="k-${k}"></i>${KINDS[k]}`))}</span>
         ${active ? h`<button type="button" class="link" data-do="kalzrusit">Zrušit filtry</button><small>Zobrazeno ${cases.length} z ${inRange.length}</small>` : ''}</div>
       <form data-do="kalvyber" data-auto><select name="sekce" aria-label="Sekce" class="${f.sekce ? 'set' : ''}"><option value="">Všechny sekce</option>${options(map(SECTIONS, (k, x) => [k, x.label]), f.sekce)}</select><select name="stav" aria-label="Stav" class="${f.stav ? 'set' : ''}"><option value="">Jakýkoli stav</option>${options(map(CAL_STATES, (k, [l]) => [k, l]), f.stav)}</select></form></div>
     ${pairs.length ? h`<details class="clashes" ${pairs.length < 4 ? 'open' : ''}><summary>Kolize časů: ${pairs.length}</summary>${pairs.sort((a, b) => a[0].plannedOn.localeCompare(b[0].plannedOn)).map(([a, b]) => h`<p>${dayName(a.plannedOn)}, ${people(a).filter((u) => b.users.includes(u.id)).map((u) => u.name).join(', ')}: <a href="#/z/${a.id}" data-plan="${a.id}">${a.customer} ${a.plannedTime}</a> a <a href="#/z/${b.id}" data-plan="${b.id}">${b.customer} ${b.plannedTime}</a></p>`)}</details>` : ''}
     ${wait.length ? h`<section class="tray"><h2>K naplánování <small>${wait.length}</small></h2><div>${wait.map((c) => calEvent(c, 0))}</div></section>` : ''}
-    ${view === 'mesic' ? h`<div class="cal month"><div class="mr ch">${weeks[0].map((day) => h`<span>${short(day)}</span>`)}</div>${weeks.map((week) => h`<div class="mr">${week.map((day) => {
+    ${byDay ? h`<div class="cal days ${rows.length > 8 ? 'wide' : ''}" style="--n:${rows.length}"><div class="dr ch"><span></span>${rows.map(([id, test, u]) => { const own = cases.filter(test); return u
+      ? h`<a href="${href('den', { kdo: id, den: days.includes(today()) ? '' : start })}" title="Otevřít den montéra">${badge(u)}<span><b>${u.name}</b><small>${own.length}×, ${hrs(hoursOf(own))}</small></span></a>` : h`<span><b>Bez montéra</b><small>${own.length}×</small></span>`; })}</div>
+      ${days.map((day) => h`<div class="dr ${day === today() ? 'today' : ''} ${[0, 6].includes(new Date(`${day}T12:00`).getDay()) ? 'weekend' : ''} ${day !== start && days.indexOf(day) % 7 === 0 ? 'newweek' : ''}"><div class="dayname"><b>${short(day)} ${d(day)}</b></div>
+        ${rows.map(([id, test]) => { const own = cases.filter((c) => c.plannedOn === day && test(c)); return h`<div class="cell" data-day="${day}" data-user="${id}">${own.length && id ? loadBar(own) : ''}${own.map((c) => calEvent(c, id))}</div>`; })}</div>`)}</div>`
+    : view === 'mesic' ? h`<div class="cal month"><div class="mr ch">${weeks[0].map((day) => h`<span>${short(day)}</span>`)}</div>${weeks.map((week) => h`<div class="mr">${week.map((day) => {
       const list = cases.filter((c) => c.plannedOn === day);
       return h`<div class="cell ${day === today() ? 'now' : ''} ${day.slice(0, 7) === first.slice(0, 7) ? '' : 'other'}" data-day="${day}" data-user="0"><button class="dayno" data-do="kalendar" data-view="tyden" data-day="${day}" title="Otevřít týden">${Number(day.slice(8))}</button>
         ${list.length <= 4 ? list.map((c) => calEvent(c, 0)) : rows.map(([id, test, u]) => {
@@ -359,7 +373,7 @@ function pageCalendar(q) {
     <div class="callist">${days.map((day) => {
       const list = cases.filter((c) => c.plannedOn === day);
       if (!list.length && view !== 'tyden') return '';
-      return h`<h2 class="${day === today() ? 'now' : ''}">${dayName(day)}</h2>${list.length ? list.map((c) => h`<div class="calrow">${calEvent(c, 0)}<span>${people(c).map(badge)}</span></div>`) : h`<p class="empty">Volno</p>`}`;
+      return h`<h2 class="${day === today() ? 'now' : ''}">${dayName(day)}</h2>${list.length ? h`<p class="loads">${crew.map((u) => [u, list.filter((c) => c.users.includes(u.id))]).filter(([u, own]) => own.length && (!f.kdo.length || f.kdo.includes(String(u.id)))).map(([u, own]) => h`<span>${badge(u)}${loadBar(own)}</span>`)}</p>` : ''}${list.length ? list.map((c) => h`<div class="calrow">${calEvent(c, 0)}<span>${people(c).map(badge)}</span></div>`) : h`<p class="empty">Volno</p>`}`;
     })}${cases.length || view === 'tyden' ? '' : h`<p class="empty">V tomto období není nic naplánováno.</p>`}</div>
     <p class="legend"><small class="drag">Termín změníte přetažením. Kliknutím nastavíte čas, délku a montéry. Při přetahování se zvýrazní zakázky ve stejné obci.</small></p>`];
 }
@@ -945,6 +959,7 @@ const ACTIONS = {
     go(href('kalendar', { den: el.dataset.day }));
     return null;
   },
+  osa(el) { localStorage.setItem(axisKey, el.dataset.axis); },
   kalfiltr(el) {
     const f = calFilter();
     const { key, value } = el.dataset;
