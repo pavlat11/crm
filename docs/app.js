@@ -182,20 +182,59 @@ function supplierField(sel, { required = false, empty = 'Zatím nevím', name = 
 
 /* ---------- Stránky ---------- */
 
+/** Zjednodušený vzhled. Každou část jde v Nastavení vypnout, volba platí pro tento prohlížeč. */
+const LOOKS = {
+  monter: ['Pohled montéra', 'Když je vybraný montér, vidí jen Můj den, Kalendář a hledání.'],
+  menu: ['Kratší menu', 'Hlavních šest položek nahoře, ostatní menší dole.'],
+  ukoly: ['Přehled jako seznam úkolů', 'Místo více bloků jeden seznam „Co dnes udělat“.'],
+  detail: ['Čistší detail', 'Nahoře jedno hlavní tlačítko, platby, objednávky a historie se rozbalují.'],
+  osa: ['Osa se čtyřmi fázemi', 'Příprava, Objednávka, Montáž, Platba. Kroky se ukážou po kliknutí na fázi.'],
+};
+const lookKey = 'crm-puvodni-vzhled';
+function oldLooks() {
+  try { const x = JSON.parse(localStorage.getItem(lookKey)); return Array.isArray(x) ? x : []; } catch { return []; }
+}
+const look = (k) => !oldLooks().includes(k);
+const asInstaller = () => look('monter') && Boolean(S.users.find((u) => u.id === S.me)?.installer);
+
+/** Montér má v menu jen svůj den a kalendář. Dole se přepíná, kdo u zařízení je. */
+function installerLayout(nav, content, q) {
+  const cur = (k) => (nav === k ? raw('aria-current="page"') : '');
+  const active = S.users.filter((u) => u.active);
+  const office = active.filter((u) => !u.installer);
+  const pick = (u) => h`<button data-do="jsem" data-user="${u.id}" ${u.id === S.me ? raw('aria-current="true"') : ''}>${badge(u)}${u.name}</button>`;
+  return h`<header class="side">
+    <a class="brand" href="#/"><img src="logo.png" width="176" height="40" alt="Firma Janů, přehled CRM"></a>
+    <nav><a href="#/" ${cur('prehled')}>${icon('prehled')}Můj den</a><a href="#/kalendar" ${cur('kalendar')}>${icon('kalendar')}Kalendář</a></nav>
+    <a class="gear" href="#" data-open="kdo" title="Změnit, kdo s CRM pracuje">${icon('zakaznici')}<span>${S.users.find((u) => u.id === S.me).name}</span></a></header>
+  <div class="top"><form class="search" data-do="hledat" role="search">${icon('hledat')}<input type="search" name="q" value="${q}" placeholder="Hledat zakázku, jméno, adresu…" aria-label="Hledat ve všech záznamech"></form></div>
+  <dialog id="kdo"><h2>Kdo teď s CRM pracuje?</h2><div class="choices">${[...office, ...active.filter((u) => u.installer)].map(pick)}</div>
+    <p class="hint">Montér vidí jen svůj den a kalendář, ostatní celé CRM.${office.length ? '' : h` Nikdo z kanceláře tu zatím není, přidáte ho v <a href="#/nastaveni" data-close>Nastavení</a>.`}</p>${closeBtn}</dialog>
+  <main><p class="flash" role="status" hidden></p>${content}</main>`;
+}
+
 function layout(nav, content, q = '') {
+  if (asInstaller()) return installerLayout(nav, content, q);
+  const short = look('menu');
   const direct = SECTIONS[nav] && !/^#\/(z|nova|zamerit)\//.test(location.hash);
   const cur = (k) => (nav === k ? raw('aria-current="page"') : '');
   return h`<header class="side">
     <a class="brand" href="#/"><img src="logo.png" width="176" height="40" alt="Firma Janů, přehled CRM"></a>
     <nav><a href="#/" ${cur('prehled')}>${icon('prehled')}Přehled</a><a href="#/kalendar" ${cur('kalendar')}>${icon('kalendar')}Kalendář</a>
       ${map(SECTIONS, (k, s) => h`<a class="${k === 'horrman' ? 'desk' : ''}" href="${href(s.path)}" ${cur(k)}>${icon(k)}<span class="long">${s.label}</span><span class="short">${s.short}</span><span class="count" title="Rozpracované">${CRM.search(S, k).length || ''}</span></a>`)}
-      <a class="desk" href="#/vyrizene" ${cur('vyrizene')}>${icon('vyrizene')}Vyřízené</a>
+      ${short ? '' : h`<a class="desk" href="#/vyrizene" ${cur('vyrizene')}>${icon('vyrizene')}Vyřízené</a>
       <a class="desk" href="#/faktury" ${cur('faktury')}>${icon('faktura')}Faktury dodavatelů</a>
       <a class="desk" href="#/reklamace" ${cur('reklamace')}>${icon('reklamace')}<span>Reklamace</span><span class="count" title="Otevřené">${openComplaints().length + openClaims().length || ''}</span></a>
       <a class="desk" href="#/zakaznici" ${cur('zakaznici')}>${icon('zakaznici')}Zákazníci</a>
-      <a class="desk" href="#/historie" ${cur('historie')}>${icon('historie')}Historie</a>
+      <a class="desk" href="#/historie" ${cur('historie')}>${icon('historie')}Historie</a>`}
       <a class="mob" href="#" data-open="vice" ${['horrman', 'vyrizene', 'faktury', 'reklamace', 'zakaznici', 'historie', 'nastaveni'].includes(nav) ? raw('aria-current="page"') : ''}>${icon('vic')}Více</a></nav>
-    <a class="gear desk" href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}<span>Nastavení</span></a></header>
+    ${short ? h`<div class="lesser desk"><a href="#/reklamace" ${cur('reklamace')}>${icon('reklamace')}Reklamace<span class="count" title="Otevřené">${openComplaints().length + openClaims().length || ''}</span></a>
+      <a href="#/faktury" ${cur('faktury')}>${icon('faktura')}Faktury dodavatelů</a>
+      <a href="#/zakaznici" ${cur('zakaznici')}>${icon('zakaznici')}Zákazníci</a>
+      <a href="#/vyrizene" ${cur('vyrizene')}>${icon('vyrizene')}Vyřízené</a>
+      <a href="#/historie" ${cur('historie')}>${icon('historie')}Historie</a>
+      <a href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}Nastavení</a></div>`
+    : h`<a class="gear desk" href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}<span>Nastavení</span></a>`}</header>
   <div class="top"><form class="search" data-do="hledat" role="search">${icon('hledat')}<input type="search" name="q" value="${q}" placeholder="Hledat ve všem: jméno, poznámka, produkt, faktura…" aria-label="Hledat ve všech záznamech"></form>
     ${direct ? h`<a class="btn primary" href="#/nova/${nav}" aria-label="${SECTIONS[nav].add}">${icon('plus')}<span>${SECTIONS[nav].add}</span></a>`
     : h`<button class="btn primary" data-open="novy" aria-label="Nový záznam">${icon('plus')}<span>Nový záznam</span></button>`}</div>
@@ -271,6 +310,11 @@ function pageOverview(q) {
   const me = S.users.find((u) => u.id === S.me);
   const mine = (q.kdo ?? (me?.installer ? 'ja' : '')) === 'ja';
   const who = mine ? S.me : '';
+  const seg = h`<div class="seg">
+      ${me?.installer ? h`<a href="#/">Můj den</a>` : ''}<a href="#/?kdo=ja" ${mine ? raw('aria-current="true"') : ''}>Moje</a><a href="#/?kdo=vsichni" ${mine ? '' : raw('aria-current="true"')}>Celá firma</a></div>`;
+  const welcome = S.cases.length ? '' : h`<section class="card"><h2>Zkušební verze</h2><p>Vše, co zadáte, se ukládá jen v tomto prohlížeči. Nikdo jiný to nevidí a na jiném zařízení to nebude.</p>
+      <div class="actions"><button class="btn primary" data-do="ukazka">Vložit ukázková data</button><a class="btn" href="#/nova/poptavka">Založit první poptávku</a></div></section>`;
+  if (look('ukoly')) return ['prehled', h`${pageTasks(mine, seg)}${welcome}`];
   const tiles = [['poptavka', 'aktivni', 'Otevřené poptávky', 'poptavky', 'ink'], ['', 'zamerit', 'K zaměření', 'vse', 'ink'], ['', 'objednat', 'Čeká na objednání', 'vse', 'info'], ['', 'fap', 'Čeká na fakturu dodavatele', 'vse', 'info'],
     ['', 'zbozi', 'Čeká na zboží', 'vse', 'info'],
     ['', 'planovat', 'Domluvit termín', 'vse', 'plan'], ['', 'fakturovat', 'K fakturaci', 'vse', 'warn'], ['', 'nezaplaceno', 'Nezaplaceno zákazníkem', 'vse', 'bad']];
@@ -278,10 +322,8 @@ function pageOverview(q) {
     .sort((a, b) => a.plannedOn.localeCompare(b.plannedOn) || (a.plannedTime || '99').localeCompare(b.plannedTime || '99'));
   const late = plan.filter(CRM.overdue).reverse().filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
   const days = [...new Set(plan.map((c) => c.plannedOn).filter((x) => x >= today()))];
-  return ['prehled', h`<div class="head"><h1>Přehled</h1><div class="seg">
-      ${me?.installer ? h`<a href="#/">Můj den</a>` : ''}<a href="#/?kdo=ja" ${mine ? raw('aria-current="true"') : ''}>Moje</a><a href="#/?kdo=vsichni" ${mine ? '' : raw('aria-current="true"')}>Celá firma</a></div></div>
-    ${S.cases.length ? '' : h`<section class="card"><h2>Zkušební verze</h2><p>Vše, co zadáte, se ukládá jen v tomto prohlížeči. Nikdo jiný to nevidí a na jiném zařízení to nebude.</p>
-      <div class="actions"><button class="btn primary" data-do="ukazka">Vložit ukázková data</button><a class="btn" href="#/nova/poptavka">Založit první poptávku</a></div></section>`}
+  return ['prehled', h`<div class="head"><h1>Přehled</h1>${seg}</div>
+    ${welcome}
     <ul class="queue">${tiles.map(([s, stav, l, path, tone]) => {
       const n = CRM.search(S, s, { stav, kdo: who }).length;
       return h`<li style="--c:var(--${tone})"><a href="${href(path, { stav, kdo: who })}" class="${n ? '' : 'zero'}"><b>${n}</b><span>${l}</span></a></li>`;
@@ -321,6 +363,85 @@ function watchList(who, all) {
 
 /* ---------- Kalendář ---------- */
 
+/* „Co dnes udělat“: u každého řádku jedno tlačítko, ostatní možnosti jsou pod třemi tečkami. */
+const callBtn = (c) => (c.phone ? h`<a class="btn small" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : h`<button class="btn small" data-mail="volny" data-row="${c.id}">${icon('mail')}Napsat</button>`);
+const TASK_MAIN = {
+  ...WATCH_ACTS,
+  ozvat: callBtn, nabidka: callBtn,
+  zamerit: (c) => h`<button class="btn small" data-plan="${c.id}">Naplánovat</button>`,
+  splatnost: (c) => h`<button class="btn small" data-mail="upominka" data-row="${c.id}">Poslat upomínku</button>`,
+  servis: (c) => h`<button class="btn small" data-do="novyservis" data-row="${c.id}">Založit servis</button>`,
+};
+const TASK_MENU = {
+  ozvat: (c) => h`<button data-step-row="${c.id}" data-step-key="kontakt">Zákazník kontaktován</button><button data-plan="${c.id}">Naplánovat zaměření</button>`,
+  splatnost: (c) => h`<button data-payments="${c.id}">Zapsat platbu</button>`,
+};
+/** Hotový termín: zaměřeno, namontováno nebo vyřešeno. */
+function visitDone(c) {
+  const kind = CRM.kindOf(c);
+  return kind === 'servis' ? h`<button class="btn small" data-solve="${c.id}">Vyřešeno</button>`
+    : h`<button class="btn small" data-do="hotovo" data-row="${c.id}" data-step="${CRM.DONE_STEP[kind]}">${kind === 'zamereni' ? 'Zaměřeno' : 'Namontováno'}</button>`;
+}
+function visitMenu(c) {
+  return h`<button data-plan="${c.id}" data-visit="${c.visit || ''}">Změnit termín</button>${CRM.kindOf(c) !== 'zamereni' && c.plannedOn <= today() ? h`<button data-unfinished="${c.id}" data-visit="${c.visit || ''}">Nedokončeno, přijedeme znovu</button>` : ''}`;
+}
+function taskRow({ c, kind, text, main, menu }) {
+  const mail = WATCH_MAILS[kind] && kind !== 'splatnost';
+  return h`<div class="task"><a href="#/z/${c.id}"><b>${c.customer}</b><small>${goods(c) || c.description || catLabel(c)}</small></a><span class="reason">${text}</span>
+    <span class="taskbtn">${main}<details class="dots"><summary aria-label="Další možnosti" title="Další možnosti">⋯</summary><div>${menu}
+      ${c.phone && TASK_MAIN[kind] !== callBtn ? h`<a href="${phoneLink(c)}">Zavolat ${c.phone}</a>` : ''}
+      ${mail ? h`<button data-mail="${WATCH_MAILS[kind]}" data-row="${c.id}">Napsat e-mail</button>` : ''}
+      <a href="#/z/${c.id}">Otevřít záznam</a>
+      ${kind && kind in S.settings.watch || ['bezzbozi', 'servis', 'zaloha', 'storno'].includes(kind) ? h`<button data-do="odlozit" data-row="${c.id}" data-kind="${kind}">Odložit o týden</button>` : ''}</div></details></span></div>`;
+}
+/** Úkoly ve čtyřech skupinách podle naléhavosti. */
+function tasks(who) {
+  const own = (c) => !who || c.users.includes(who);
+  const out = { hori: [], dnes: [], vyridit: [], pocka: [] };
+  const watch = CRM.watch(S).filter(({ c }) => own(c));
+  const seen = new Set();
+  const visits = CRM.allVisits(S).filter((c) => !CRM.planDone(c) && own(c)).sort(byTime);
+  for (const c of visits.filter(CRM.overdue).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn))) {
+    if (seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.hori.push({ c, text: `${KINDS[CRM.kindOf(c)]} ${d(c.plannedOn)} není potvrzené`, main: visitDone(c), menu: visitMenu(c) });
+  }
+  for (const c of visits.filter((x) => x.plannedOn === today())) {
+    seen.add(c.id);
+    const text = `${c.plannedTime || 'Bez času'} ${KINDS[CRM.kindOf(c)].toLowerCase()}${c.users.length ? `, ${people(c).map((u) => u.name).join(', ')}` : ', nikdo nepřiřazen'}`;
+    if (c.users.length) out.dnes.push({ c, text, main: visitDone(c), menu: visitMenu(c) });
+    else out.hori.push({ c, text: `Dnes ${text}`, main: h`<button class="btn small" data-plan="${c.id}" data-visit="${c.visit || ''}">Přiřadit montéra</button>` });
+  }
+  const urgent = ['splatnost', 'bezzbozi', 'dodani', 'storno'];
+  for (const { c, kind, text } of watch) {
+    // Nedodané zboží k blížící se montáži by jinak bylo v seznamu dvakrát.
+    if (kind === 'dodani' && watch.some((x) => x.c === c && x.kind === 'bezzbozi')) continue;
+    seen.add(c.id);
+    const late = urgent.includes(kind) || (kind === 'zaloha' && CRM.depositState(c) === 'vystavena');
+    out[late ? 'hori' : kind === 'servis' ? 'pocka' : 'vyridit'].push({ c, kind, text, main: TASK_MAIN[kind](c), menu: TASK_MENU[kind]?.(c) });
+  }
+  // Co je na řadě, ale ještě to nespěchá. Nové poptávky patří mezi dnešní práci.
+  const ready = [['zamerit', 'zamerit', 'Domluvit zaměření'], ['objednat', 'objednat', 'Objednat u dodavatele'], ['planovat', 'termin', 'Domluvit termín'], ['fakturovat', 'fakturovat', 'Vystavit fakturu']];
+  for (const [stav, kind, text] of ready) for (const c of CRM.search(S, '', { stav, kdo: who || '' })) {
+    if (seen.has(c.id) || (kind === 'zamerit' && c.plannedOn)) continue;
+    seen.add(c.id);
+    if (c.section === 'poptavka' && !Object.keys(c.steps).length) out.vyridit.push({ c, kind: 'ozvat', text: 'Nová poptávka, ozvat se', main: TASK_MAIN.ozvat(c), menu: TASK_MENU.ozvat(c) });
+    else out.pocka.push({ c, kind, text, main: TASK_MAIN[kind](c) });
+  }
+  return out;
+}
+function pageTasks(mine, seg) {
+  const t = tasks(mine ? S.me : 0);
+  const now = t.hori.length + t.dnes.length + t.vyridit.length;
+  const group = (k, label, list) => (list.length ? h`<section class="tasks t-${k}"><h2>${label} <small>${list.length}</small></h2>${list.slice(0, 10).map(taskRow)}
+    ${list.length > 10 ? h`<details class="rest"><summary>Zobrazit dalších ${list.length - 10}</summary>${list.slice(10).map(taskRow)}</details>` : ''}</section>` : '');
+  const tomorrow = CRM.allVisits(S).filter((c) => c.plannedOn === today(1) && !CRM.planDone(c) && (!mine || c.users.includes(S.me))).length;
+  return h`<div class="head"><h1>Co dnes udělat <small>${now || ''}</small></h1>${seg}</div>
+    ${now || !S.cases.length ? '' : h`<p class="okbox">Na dnešek nic nezbývá.</p>`}
+    ${group('hori', 'Spěchá', t.hori)}${group('dnes', 'Dnes v terénu', t.dnes)}${group('vyridit', 'Vyřídit', t.vyridit)}
+    ${t.pocka.length ? h`<details class="tasks t-pocka" data-fold="pocka" ${folds.get('pocka') ? 'open' : ''}><summary>Může počkat <small>${t.pocka.length}</small></summary>${t.pocka.map(taskRow)}</details>` : ''}
+    ${S.cases.length ? h`<p class="hint">Zítra: ${tomorrow || 'žádné'} ${tomorrow === 1 ? 'termín' : tomorrow > 1 && tomorrow < 5 ? 'termíny' : 'termínů'}. Další dny jsou v <a href="#/kalendar">Kalendáři</a>.</p>` : ''}`;
+}
 const byTime = (a, b) => (a.plannedTime || '99').localeCompare(b.plannedTime || '99');
 /** Název kroku. Servis má krok faktury jen na pozadí, kvůli připomínce u převodu. */
 const stepName = (c, k) => STEPS[c.section][k] ?? 'Faktura vystavena';
@@ -956,7 +1077,7 @@ function pageDay(q) {
   const next = mine.filter((c) => c.plannedOn > day && !CRM.planDone(c)).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn))[0];
   const to = (den) => href('den', { kdo: own ? '' : u.id, den: den === today() ? '' : den });
   return [own && u.installer ? 'prehled' : 'kalendar', h`<div class="head"><h1>${own ? 'Můj den' : u.name}</h1>
-      ${own && u.installer ? h`<div class="seg"><a href="#/" aria-current="true">Můj den</a><a href="#/?kdo=ja">Moje</a><a href="#/?kdo=vsichni">Celá firma</a></div>` : h`<a class="btn small" href="${href('kalendar', { den: day })}">Zpět do kalendáře</a>`}</div>
+      ${own && u.installer ? asInstaller() ? '' : h`<div class="seg"><a href="#/" aria-current="true">Můj den</a><a href="#/?kdo=ja">Moje</a><a href="#/?kdo=vsichni">Celá firma</a></div>` : h`<a class="btn small" href="${href('kalendar', { den: day })}">Zpět do kalendáře</a>`}</div>
     <div class="daynav"><a class="btn" href="${to(addDays(day, -1))}" aria-label="Předchozí den">‹</a><b>${dayName(day)}</b><a class="btn" href="${to(addDays(day, 1))}" aria-label="Další den">›</a></div>
     <p class="printrow"><button class="btn small" data-print="${day}" data-kind="den" data-who="${u.id}">${icon('tisk')}Vytisknout</button></p>
     ${CRM.awayOn(S, u.id, day) ? h`<p class="warnbox">${own ? 'Máte' : 'Má'} zapsané volno: ${CRM.AWAY[CRM.awayOn(S, u.id, day).kind].toLowerCase()} do ${d(CRM.awayOn(S, u.id, day).to)}</p>` : ''}
@@ -1168,6 +1289,57 @@ const SHORT = { kontakt: 'Kontaktován', nabidka: 'Nabídka', fap: 'Faktura doda
 const stepOpener = (c, k) => (k === 'termin' ? h`data-plan="${c.id}" data-install="1"` : k === 'objednano' ? h`data-orders="${c.id}"` : k === 'dorazilo' ? h`data-delivery="${c.id}"` : k === 'zaplaceno' ? h`data-payments="${c.id}"` : k === 'fap' && c.purchases.length ? h`data-arrivals="${c.id}"` : h`data-open="krok-${k}"`);
 const invoiceDay = (c, p) => h`<button class="link" data-arrivals="${c.id}" title="Změnit nebo zrušit">${d(p.invoiceOn)}</button>`;
 const openTab = { id: 0, name: 'produkty' };
+/** Které části detailu a která fáze osy jsou rozbalené, ať to po uložení zůstane stejné. */
+const folds = new Map();
+const openPhase = { id: 0, name: '' };
+function fold(c, key, title, sum, body, open = false, tone = '') {
+  const k = `${c.id}-${key}`;
+  return h`<details class="card fold" data-fold="${k}" ${folds.get(k) ?? open ? 'open' : ''}><summary><b>${title}</b><span class="${tone}">${sum}</span></summary><div>${body}</div></details>`;
+}
+/** Stav objednávek jednou větou, oranžově když se na něco čeká. */
+function ordersSum(c) {
+  const rows = c.purchases.filter((p) => !p.stornoOn);
+  if (!rows.length) return ['zatím nic', ''];
+  if (c.section === 'poptavka') return ['zatím neobjednáno', ''];
+  const arrived = rows.filter((p) => p.arrivedOn).length;
+  if (CRM.toOrder(c)) return ['čeká na objednání', 'wait'];
+  if (arrived < rows.length && !c.steps.montaz) return [rows.length > 1 ? `dorazilo ${arrived} ze ${rows.length}` : 'čeká na zboží', 'wait'];
+  const bills = rows.filter((p) => !CRM.invoiced(p)).length;
+  return bills ? [bills > 1 ? 'chybí faktury dodavatelů' : 'chybí faktura dodavatele', 'wait'] : ['vše vyřízeno', ''];
+}
+function paymentsSum(c) {
+  if (c.free) return ['nic se neplatí', ''];
+  if (c.steps.zaplaceno) return [`zaplaceno ${d(c.steps.zaplaceno)}`, 'full'];
+  const [paid, rest] = [CRM.paid(c), CRM.rest(c)];
+  if (paid) return [`zaplaceno ${kc(paid)}${rest ? `, zbývá ${kc(rest)}` : ''}`, 'wait'];
+  if (CRM.depositState(c)) return [`záloha ${kc(c.deposit.amount)} ${CRM.depositState(c) === 'nova' ? 'není vystavená' : 'čeká na zaplacení'}`, 'wait'];
+  return [c.price === null ? 'zatím nic' : `cena ${kc(c.price)}, zatím nic nezaplaceno`, ''];
+}
+
+/** Osa se čtyřmi fázemi. Kroky vybrané fáze se ukážou pod ní. */
+const PHASES = { priprava: ['Příprava', ['zamereno']], objednavka: ['Objednávka', ['objednano', 'fap', 'dorazilo']], montaz: ['Montáž', ['termin', 'montaz']], platba: ['Platba', ['fav', 'zaplaceno']] };
+const MISSING = { zamereno: 'zaměření', objednano: 'objednávka', fap: 'faktura dodavatele', dorazilo: 'zboží', termin: 'termín', montaz: 'montáž', fav: 'faktura', zaplaceno: 'zaplacení' };
+function phaseFlow(c, steps, next, cell) {
+  if (openPhase.id !== c.id) Object.assign(openPhase, { id: c.id, name: '' });
+  const deposit = CRM.depositState(c);
+  const phases = Object.entries(PHASES).map(([k, [label, all]]) => {
+    const keys = all.filter((x) => steps[x]);
+    const unpaid = k === 'platba' && c.free;
+    const done = keys.filter((x) => c.steps[x] && !CRM.partial(c, x));
+    const missing = keys.filter((x) => !done.includes(x)).map((x) => MISSING[x]);
+    const extra = k === 'priprava' && deposit ? 1 : 0;
+    if (extra && deposit !== 'zaplacena') missing.push('záloha');
+    const total = keys.length + extra;
+    const count = total - missing.length;
+    const half = keys.some((x) => CRM.partial(c, x));
+    const tone = unpaid ? '' : !missing.length ? 'on' : half ? 'part' : keys.includes(next) ? 'next' : count ? 'part' : '';
+    const last = done.map((x) => c.steps[x]).sort().at(-1);
+    return { k, label, keys, tone, extra, small: unpaid ? 'Neplatí se' : tone === 'on' ? (last ? d(last) : '') : h`${count} ze ${total}${tone && missing.length ? h`<span class="long">, zbývá ${missing[0]}</span>` : ''}` };
+  });
+  const open = phases.find((x) => x.k === openPhase.name);
+  return h`<ol class="flow phases">${phases.map((x) => h`<li class="${x.tone}"><button data-do="faze" data-phase="${x.k}" aria-expanded="${x === open}"><b>${x.tone === 'on' ? icon('check') : ''}${x.label}</b><small>${x.small}</small></button></li>`)}</ol>
+    ${open ? h`<ol class="flow substeps" aria-label="${open.label}, kroky">${open.keys.map(cell)}${open.extra ? depositStep(c) : ''}</ol>` : ''}`;
+}
 
 /** Peníze v hlavičce: cena, kolik je zaplaceno a kolik zbývá. */
 function moneyHead(c) {
@@ -1277,16 +1449,42 @@ function pageDetail(c) {
   const origin = S.cases.find((x) => x.id === c.origin && !x.deleted);
   const claims = S.cases.filter((x) => x.claim && x.origin === c.id && !x.deleted);
   const ordered = c.purchases.filter((p) => p.orderedOn && !p.arrivedOn);
+  const stepCell = (k) => {
+    const some = CRM.partial(c, k);
+    const on = c.steps[k] && !some;
+    return h`<li class="${some ? 'part' : on ? 'on' : k === next ? 'next' : ''}"><button ${stepOpener(c, k)} ${c.cancelled ? 'disabled' : ''} title="${some ? `${steps[k]}: ${some}` : steps[k]}"><b>${on ? icon('check') : ''}${SHORT[k] ?? steps[k]}</b><small>${some ? `Zatím ${some}` : on ? d(c.steps[k]) : k === next ? 'Další krok' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : ''}</small></button></li>`;
+  };
+  const regular = h`<section class="card"><h2>Pravidelný servis</h2>${follow ? h`<p>Pokračuje v servisu <a href="#/z/${follow.id}">${CRM.numberOf(follow)}</a>.</p>` : h`<p class="${c.serviceEvery ? '' : 'none'}">${c.serviceEvery ? `${EVERY[c.serviceEvery]}, ${due ? `příště ${d(due)}` : 'počítá se od montáže'}` : 'Nehlídá se'}</p>
+      <div class="cardacts"><button class="btn small" data-open="interval">${c.serviceEvery ? 'Změnit' : 'Nastavit'}</button>${due ? h`<button class="btn small" data-do="novyservis" data-row="${c.id}">Založit servis</button>` : ''}</div>`}</section>`;
+  // Čistší detail má nahoře jediné hlavní tlačítko, zbylé možnosti jsou v okně Další.
+  const clean = look('detail');
+  const complainBtn = canComplain(c) ? h`<button class="quiet" ${c.steps.montaz ? raw('data-open="druhreklamace"') : h`data-complain="${c.id}"`}>Reklamovat</button>` : '';
+  const actions = [];
+  if (!c.cancelled && !job) actions.push(h`<button class="btn" data-open="prevest">${icon('sipka')}Převést na zakázku</button>`);
+  else if (!c.cancelled && repair) {
+    const solve = h`<button class="btn" data-solve="${c.id}">${icon('check')}Vyřešeno</button>`;
+    if (c.steps.montaz) { if (CRM.toInvoice(c)) actions.push(h`<button class="btn" data-step-row="${c.id}" data-step-key="fav">${icon('check')}Faktura vystavena</button>`); }
+    else if (CRM.toOrder(c)) actions.push(h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat díl</button>`, solve);
+    else if (CRM.waitsPart(c)) actions.push(h`<button class="btn" data-delivery="${c.id}">Díl dorazil</button>`, solve);
+    else actions.push(solve, h`<button class="btn" data-part="${c.id}">Čeká na díl</button>`);
+  } else if (!c.cancelled) {
+    if (next === 'objednano' && CRM.depositState(c) === 'vystavena') actions.push(h`<button class="btn" data-advance="${c.id}">${icon('check')}Záloha zaplacena</button>`);
+    if (next !== 'objednano' && CRM.toOrder(c)) actions.push(h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat zbývající</button>`);
+    if (next) actions.push(h`<button class="btn" ${stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : next === 'zaplaceno' ? 'Zapsat platbu' : next === 'termin' ? h`${icon('kalendar')}Naplánovat montáž` : next === 'fap' ? 'Přišla faktura dodavatele' : h`${icon('check')}${steps[next]}`}</button>`);
+  }
+  const mainBtn = actions.length ? raw(actions[0].s.replace('class="btn"', 'class="btn primary"')) : '';
   return [closed ? 'vyrizene' : c.section, h`<header class="casehead"><div class="ch-top"><div>
       <p class="crumb">${closed ? h`<a href="#/vyrizene">Vyřízené</a> / ` : ''}<a href="${href(SECTIONS[c.section].path)}">${SECTIONS[c.section].label}</a> / <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
       <h1>${c.customer}</h1><p class="meta">${pill(c)}<span>${icon(c.category)}${catLabel(c)}</span>${c.claim ? h`<span class="pill part">Reklamace</span>` : ''}</p></div>
-    ${moneyHead(c)}
+    ${clean ? h`<div class="actions">${mainBtn}<button class="btn" data-open="dalsi">Další</button>${complainBtn}</div></div>`
+    : h`${moneyHead(c)}
     <div class="actions">${!job && !c.cancelled ? h`<button class="btn primary" data-open="prevest">${icon('sipka')}Převést na zakázku</button>` : ''}
       ${next === 'objednano' && CRM.depositState(c) === 'vystavena' ? h`<button class="btn primary" data-advance="${c.id}">${icon('check')}Záloha zaplacena</button>` : ''}
       ${repair ? serviceButtons(c) : job && next ? h`<button class="btn ${next === 'objednano' && CRM.depositState(c) === 'vystavena' ? '' : 'primary'}" ${next === 'objednano' ? h`data-orders="${c.id}"` : stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : next === 'zaplaceno' ? 'Zapsat platbu' : h`${icon('check')}${steps[next]}`}</button>` : ''}
       ${job && !repair && !c.cancelled && next !== 'objednano' && CRM.toOrder(c) ? h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat zbývající</button>` : ''}
-      <a class="btn" href="#/z/${c.id}/upravit">Upravit</a><button class="btn" data-open="dalsi">Další</button>${canComplain(c) ? h`<button class="quiet" ${c.steps.montaz ? raw('data-open="druhreklamace"') : h`data-complain="${c.id}"`}>Reklamovat</button>` : ''}</div></div>
-    <ol class="flow ${repair ? 'repair' : ''}">${repair ? serviceFlow(c) : map(steps, (k, l) => { const some = CRM.partial(c, k); const on = c.steps[k] && !some; return h`${k === 'objednano' ? depositStep(c) : ''}<li class="${some ? 'part' : on ? 'on' : k === next ? 'next' : ''}"><button ${stepOpener(c, k)} ${c.cancelled ? 'disabled' : ''} title="${some ? `${l}: ${some}` : l}"><b>${on ? icon('check') : ''}${SHORT[k] ?? l}</b><small>${some ? `Zatím ${some}` : on ? d(c.steps[k]) : k === next ? 'Další krok' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : ''}</small></button></li>`; })}</ol></header>
+      <a class="btn" href="#/z/${c.id}/upravit">Upravit</a><button class="btn" data-open="dalsi">Další</button>${canComplain(c) ? h`<button class="quiet" ${c.steps.montaz ? raw('data-open="druhreklamace"') : h`data-complain="${c.id}"`}>Reklamovat</button>` : ''}</div></div>`}
+    ${repair ? h`<ol class="flow repair">${serviceFlow(c)}</ol>` : job && look('osa') ? phaseFlow(c, steps, next, stepCell)
+    : h`<ol class="flow">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}</ol>`}</header>
   ${repair ? '' : map(steps, (k, l) => (['termin', 'objednano', 'dorazilo', 'zaplaceno'].includes(k) ? '' : stepDialog(c, k, l)))}
   <div class="detail"><aside>
     <section class="card"><h2>Zákazník</h2><dl class="info">
@@ -1301,17 +1499,22 @@ function pageDetail(c) {
       ${c.invoiceNo ? info('Naše faktura', c.invoiceNo) : ''}${origin ? info('Zakázka', h`<a href="#/z/${origin.id}">${CRM.numberOf(origin)}</a>`) : ''}${claims.length ? info('Reklamace', claims.map((x, i) => h`${i ? ', ' : ''}<a href="#/z/${x.id}">${CRM.numberOf(x)}</a>`)) : ''}${repair && c.steps.fav ? info('Vyfakturováno', h`<button class="link" data-step-row="${c.id}" data-step-key="fav">${d(c.steps.fav)}</button>`) : ''}${info('Přijato', d(c.receivedOn))}</dl>
       ${visits.length > 1 || visits.some((v) => v.visitDone) ? h`<div class="visits"><b>Všechny termíny</b>${visits.map((v) => h`<div><span>${d(v.plannedOn)} ${v.plannedTime} <small>${KINDS[CRM.kindOf(v)].toLowerCase()}</small> ${people(v).map(badge)}</span>${v.unfinished ? h`<span class="pill part">Nedokončeno</span>${c.steps.montaz ? '' : h`<button class="link" data-do="navstevazpet" data-visit="${v.visit}">Vrátit</button>`}` : CRM.planDone(v) ? h`<span class="pill done">Hotovo</span>` : h`<button class="link" data-plan="${c.id}" data-visit="${v.visit || ''}">Změnit</button>`}</div>`)}</div>` : ''}${clashNote(c)}
       ${c.cancelled || CRM.planDone(c) ? '' : h`<div class="cardacts"><button class="btn small" data-plan="${c.id}">${icon('kalendar')}${c.plannedOn ? 'Změnit termín' : 'Naplánovat'}</button>${c.plannedOn && CRM.kindOf(c) !== 'zamereni' ? h`<button class="btn small" data-plan="${c.id}" data-visit="novy">Přidat další den</button>${c.plannedOn <= today() ? h`<button class="btn small" data-unfinished="${c.id}">Nedokončeno</button>` : ''}` : ''}</div>`}</section>
-    ${job ? paymentsCard(c) : ''}
-    ${job && !c.cancelled ? h`<section class="card"><h2>Pravidelný servis</h2>${follow ? h`<p>Pokračuje v servisu <a href="#/z/${follow.id}">${CRM.numberOf(follow)}</a>.</p>` : h`<p class="${c.serviceEvery ? '' : 'none'}">${c.serviceEvery ? `${EVERY[c.serviceEvery]}, ${due ? `příště ${d(due)}` : 'počítá se od montáže'}` : 'Nehlídá se'}</p>
-      <div class="cardacts"><button class="btn small" data-open="interval">${c.serviceEvery ? 'Změnit' : 'Nastavit'}</button>${due ? h`<button class="btn small" data-do="novyservis" data-row="${c.id}">Založit servis</button>` : ''}</div>`}</section>` : ''}
+    ${job && !clean ? paymentsCard(c) : ''}
+    ${job && !c.cancelled && !clean ? regular : ''}
     ${related.length ? h`<section class="card related"><h2>Další záznamy zákazníka</h2>${related.map((r) => h`<a class="line" href="#/z/${r.id}"><div><b>${CRM.numberOf(r)}</b><small>${goods(r) || catLabel(r)}</small></div>${pill(r)}</a>`)}</section>` : ''}
   </aside><div>
     ${c.cancelled && (c.cancelReason || ordered.length) ? h`<section class="card brief"><p class="text"><b>Zrušeno</b>${c.cancelReason || 'bez důvodu'}</p>${CRM.toStorno(c).length ? h`<p class="warnbox">Objednávka u dodavatele ještě platí: ${CRM.toStorno(c).map((p) => supplierName(p.supplier)).join(', ')}</p>` : ''}${ordered.length ? h`<button class="btn small" data-storno="${c.id}">Objednávky u dodavatelů</button>` : ''}</section>` : ''}
     ${c.description || notes.length ? h`<section class="card brief">${c.description ? h`<p class="text"><b>${c.section === 'servis' ? 'Závada' : 'Požadavek'}</b>${c.description}</p>` : ''}
       ${notes.length ? h`<div class="notes"><b>${notes.length > 1 ? 'Poznámky' : 'Poznámka'}</b><div>${noteList(c)}</div></div>` : ''}</section>` : ''}
     ${c.complaints.length ? h`<section class="card complaints"><div class="cardhead"><h2>Reklamace u dodavatele</h2><button class="btn small" data-complain="${c.id}">${icon('plus')}Další</button></div>${c.complaints.map((x) => complaintRow({ c, x }))}</section>` : ''}
-    <section class="card panes"><div class="tabs" role="tablist">${map(panes, (k, [l, n]) => h`<button role="tab" data-tab="${k}" aria-selected="${openTab.name === k}">${l} ${n ? h`<small>${n}</small>` : ''}</button>`)}</div>
-      ${map(panes, (k, [, , body]) => h`<div class="pane" role="tabpanel" data-pane="${k}" ${openTab.name === k ? '' : 'hidden'}>${body}</div>`)}</section>
+    ${clean ? h`${fold(c, 'produkty', 'Produkty', c.items.length ? `${panes.produkty[1]} ks` : 'zatím žádné', panes.produkty[2], true)}
+      ${job || c.purchases.length ? fold(c, 'nakup', 'Objednávky', ordersSum(c)[0], panes.nakup[2], false, ordersSum(c)[1]) : ''}
+      ${job ? fold(c, 'platby', 'Platby', paymentsSum(c)[0], paymentsCard(c), false, paymentsSum(c)[1]) : ''}
+      ${fold(c, 'fotky', 'Fotky', loose || 'zatím žádné', panes.fotky[2])}
+      ${job && !c.cancelled ? fold(c, 'servis', 'Pravidelný servis', follow ? CRM.numberOf(follow) : c.serviceEvery ? `${EVERY[c.serviceEvery]}${due ? `, příště ${d(due)}` : ''}` : 'nehlídá se', regular) : ''}
+      ${fold(c, 'historie', 'Poznámky a historie', notes.length ? `poznámky: ${notes.length}` : '', panes.historie[2])}`
+    : h`<section class="card panes"><div class="tabs" role="tablist">${map(panes, (k, [l, n]) => h`<button role="tab" data-tab="${k}" aria-selected="${openTab.name === k}">${l} ${n ? h`<small>${n}</small>` : ''}</button>`)}</div>
+      ${map(panes, (k, [, , body]) => h`<div class="pane" role="tabpanel" data-pane="${k}" ${openTab.name === k ? '' : 'hidden'}>${body}</div>`)}</section>`}
   </div></div>
   <dialog id="interval"><form data-do="interval"><h2>Pravidelný servis</h2><label class="f"><span>Jak často</span><select name="every"><option value="0">Nehlídat</option>${options(Object.entries(EVERY), c.serviceEvery || 12)}</select></label>
     ${field('Příští servis (nepovinné)', 'on', c.serviceOn, 'type="date"')}<p class="hint">Bez data se počítá od montáže nebo posledního servisu. Měsíc předem se servis objeví v přehledu.</p><div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>
@@ -1320,7 +1523,7 @@ function pageDetail(c) {
     <div class="actions"><button class="btn primary">Založit reklamaci</button>${closeBtn}</div></form></dialog>` : ''}
   <dialog id="prevest"><h2>${job ? 'Přesunout do jiné sekce' : 'Kam poptávku převést?'}</h2><p>${job ? 'Záznam dostane nové číslo. Všechny údaje zůstanou.' : 'Všechny údaje, produkty i fotky se přenesou a přidělí se číslo.'}</p>
     <div class="choices">${map(SECTIONS, (k, s) => (k === 'poptavka' || k === c.section ? '' : h`<button data-do="prevest" data-target="${k}">${icon(k)}${s.one}</button>`))}</div>${closeBtn}</dialog>
-  <dialog id="dalsi"><h2>Další možnosti</h2><div class="stack">${job ? h`<button class="btn" data-open="prevest">Přesunout do jiné sekce</button>` : ''}
+  <dialog id="dalsi"><h2>Další možnosti</h2><div class="stack">${clean ? h`<div class="stack nextacts">${actions.slice(1)}<a class="btn" href="#/z/${c.id}/upravit">${icon('upravit')}Upravit údaje</a></div>` : ''}${job ? h`<button class="btn" data-open="prevest">Přesunout do jiné sekce</button>` : ''}
     <form class="stack" data-do="zrusit">${c.cancelled ? '' : h`${ordered.length ? h`<p class="warnbox">Zboží už je objednané (${ordered.map((p) => supplierName(p.supplier)).join(', ')}). Po zrušení nabídneme i zrušení objednávky.</p>` : ''}<label class="f"><span>Důvod ${job ? 'zrušení' : 'odmítnutí'} (nepovinné)</span><select name="why"><option value="">Bez důvodu</option>${options(CRM.LOST.map((x) => [x, x]))}</select></label>${field('Upřesnění (nepovinné)', 'reason', '', 'maxlength="300"')}`}<button class="btn">${c.cancelled ? 'Obnovit' : job ? 'Zrušit zakázku' : 'Zákazník odmítl, zrušit poptávku'}</button></form>
     ${job && !repair && !c.steps.zaplaceno ? h`<button class="btn" data-do="zdarma" data-row="${c.id}">${c.free ? 'Zakázka se bude platit' : 'Bez placení (např. záruka)'}</button>` : ''}
     <button class="btn danger" data-do="smazat" data-confirm="Přesunout záznam do koše?">Smazat záznam</button>${closeBtn}</div></dialog>`];
@@ -1342,6 +1545,9 @@ function pageSettings() {
   const trash = S.cases.filter((c) => c.deleted);
   const { last, lastYear, yearly } = S.settings;
   return ['nastaveni', h`<div class="head"><h1>Nastavení</h1></div><div class="cols even"><div>
+    <section class="card"><h2>Zjednodušený vzhled</h2><p>Co vám nevyhovuje, odškrtněte a vrátí se původní podoba. Data se tím nemění. Platí pro tento prohlížeč.</p>
+      <form data-do="vzhled" data-auto>${map(LOOKS, (k, [l, hint]) => h`<label class="tickbox looks"><input type="checkbox" name="${k}" ${look(k) ? 'checked' : ''}><span><b>${l}</b><small>${hint}</small></span></label>`)}</form>
+      <div class="cardacts"><button class="btn small" data-do="vzhledvse" ${oldLooks().length === Object.keys(LOOKS).length ? 'disabled' : ''}>Vrátit všechno do původní podoby</button>${oldLooks().length ? h`<button class="btn small" data-do="vzhlednovy">Zapnout vše nové</button>` : ''}</div></section>
     <section class="card"><h2>Kdo teď s CRM pracuje</h2><p>Podle toho se podepisuje historie a vybírá „Moje“ v přehledu. Ve zkušební verzi se nikdo nepřihlašuje.</p>
       <form data-do="ja" data-auto><select name="me" aria-label="Kdo pracuje">${options(S.users.filter((u) => u.active).map((u) => [u.id, u.name]), S.me)}</select></form></section>
     <section class="card"><div class="cardhead"><h2>Lidé a montéři</h2><button class="btn" data-open="clovek-novy">${icon('plus')}Přidat</button></div>
@@ -2027,6 +2233,15 @@ const ACTIONS = {
     c.purchases = c.purchases.filter((x) => x !== p);
     if (p && !c.purchases.some((x) => x.supplier === p.supplier)) c.items.forEach((i) => { if (i.supplier === p.supplier) i.supplier = 0; });
     CRM.log(s, c, 'Smazána objednávka u dodavatele'); }),
+  vzhled(el, f) { localStorage.setItem(lookKey, JSON.stringify(Object.keys(LOOKS).filter((k) => !f.has(k)))); return 'Vzhled uložen.'; },
+  vzhledvse() { localStorage.setItem(lookKey, JSON.stringify(Object.keys(LOOKS))); return 'Vše je v původní podobě.'; },
+  vzhlednovy() { localStorage.removeItem(lookKey); return 'Nový vzhled je zapnutý.'; },
+  faze(el) { openPhase.name = openPhase.name === el.dataset.phase ? '' : el.dataset.phase; },
+  async jsem(el) {
+    await change((s) => { s.me = Number(el.dataset.user); });
+    go('#/');
+    return `S CRM teď pracuje ${S.users.find((u) => u.id === S.me).name}.`;
+  },
   async ja(el, f) { await change((s) => { s.me = Number(f.get('me')); }); return 'Uloženo.'; },
   async clovek(el, f) {
     const data = { name: text(f, 'name'), mark: text(f, 'mark').toUpperCase(), color: text(f, 'color'), installer: f.has('installer') };
@@ -2140,6 +2355,8 @@ const perform = (el, form, by) => run(() => {
 
 document.addEventListener('click', (ev) => {
   const t = ev.target;
+  app.querySelectorAll('.dots[open]').forEach((x) => { if (!x.contains(t) || t.closest('.dots a, .dots button')) x.open = false; });
+  if (t.closest('.nextacts > *')) t.closest('dialog').close();
   const opener = t.closest('[data-open]');
   const planner = t.closest('[data-plan]');
   const mailer = t.closest('[data-mail]');
@@ -2412,6 +2629,7 @@ document.addEventListener('input', (ev) => {
   ev.target.closest('fieldset').querySelectorAll('.sift label').forEach((l) => { const t = CRM.fold(l.textContent); l.hidden = !words.every((w) => t.includes(w)); });
 });
 
+document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.fold && ev.target.isConnected) folds.set(ev.target.dataset.fold, ev.target.open); }, true);
 document.addEventListener('toggle', (ev) => { if (ev.target.matches?.('.job') && ev.target.isConnected) openJobs.set(Number(ev.target.dataset.case), ev.target.open); }, true);
 
 /* Procento z ceny rovnou spočítá zálohu. */
