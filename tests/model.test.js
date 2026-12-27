@@ -65,8 +65,8 @@ test('nezaplacené a hledání', () => {
   eq(ids(s, '', { stav: 'nezaplaceno' }), []);
   eq(ids(s, '', { q: '8009' }), [c.id]);
   eq(ids(s, '', { q: 'zofie PLISE' }), [c.id]);
-  eq(ids(s, 'zakazka', { kat: 'vnitrni', stav: 'vse' }), [c.id]);
-  eq(ids(s, 'zakazka', { kat: 'vrata', typ: 'montaz', stav: 'vse' }), []);
+  eq(ids(s, '', { kat: 'vnitrni', stav: 'vse' }), [c.id]);
+  eq(ids(s, '', { kat: 'vrata', typ: 'montaz', stav: 'vse' }), []);
 });
 
 test('termín montáže', () => {
@@ -347,4 +347,19 @@ test('objednání u dodavatele jde zrušit', () => {
   eq([c.steps.objednano, M.pending(a), a.invoiceNo], [undefined, true, '7']);
   M.setOrdered(s, c, b.id, '');
   eq([c.steps.objednano, M.partial(c, 'objednano')], [undefined, '']);
+});
+
+test('vyřízené jsou bokem', () => {
+  const s = M.emptyState();
+  const [a, b, c] = [make(s, 'zakazka'), make(s, 'zakazka'), make(s, 'zakazka')];
+  M.setStep(s, a, 'montaz', '2026-05-01');
+  M.setStep(s, a, 'zaplaceno', '2026-05-03');
+  b.cancelled = true;
+  eq(ids(s, 'zakazka', {}), [c.id]);
+  eq(ids(s, 'zakazka', { q: a.customer.split(' ')[0] }), [c.id]); // ani při hledání v seznamu
+  eq(ids(s, '', { q: a.customer.split(' ')[0] }).length, 3); // hledání ve všem je najde
+  eq(ids(s, '', { stav: 'vyrizene' }).sort(), [a.id, b.id].sort());
+  eq([M.closedOn(a), M.closedOn(c), Object.keys(M.filters('zakazka')).includes('hotove')], ['2026-05-03', '', false]);
+  M.setStep(s, a, 'zaplaceno', null);
+  eq(ids(s, 'zakazka', {}).sort(), [a.id, c.id].sort());
 });

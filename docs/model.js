@@ -560,6 +560,13 @@
   const job = (c) => c.section !== 'poptavka' && !c.cancelled;
   const install = (c) => job(c) && open(c) && c.section !== 'servis' && !c.steps.montaz;
   const open = (c) => !c.cancelled && !c.steps.dokonceno;
+  /** Vyřízené: dokončené a zrušené. V pracovních seznamech nejsou, mají vlastní stránku. */
+  const CLOSED = {
+    vyrizene: ['Všechny vyřízené', (c) => !open(c)],
+    hotove: ['Dokončené', (c) => job(c) && c.steps.dokonceno && !c.cancelled],
+    zrusene: ['Zrušené', (c) => c.cancelled],
+  };
+  const closedOn = (c) => (open(c) ? '' : !c.cancelled ? c.steps.dokonceno : c.events.map((e) => e.at.slice(0, 10)).sort().at(-1) ?? c.receivedOn);
   function filters(section) {
     if (section === 'poptavka') {
       const inq = (c) => c.section === 'poptavka' && !c.cancelled;
@@ -568,7 +575,6 @@
         zamerit: ['K zaměření', (c) => inq(c) && !c.steps.zamereno],
         nabidka: ['Čeká na nabídku', (c) => inq(c) && c.steps.zamereno && !c.steps.nabidka],
         prevedene: ['Převedené na zakázku', (c) => c.section !== 'poptavka' && c.inqSeq],
-        zrusene: ['Zrušené', (c) => c.section === 'poptavka' && c.cancelled],
       };
     }
     const all = {
@@ -580,9 +586,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
       montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
       fakturovat: ['K fakturaci', (c) => job(c) && !c.free && c.steps.montaz && !c.steps.fav && !c.steps.zaplaceno],
       nezaplaceno: ['Nezaplaceno', (c) => job(c) && !c.free && (c.steps.fav || c.steps.montaz) && !c.steps.zaplaceno],
-      hotove: ['Dokončené', (c) => job(c) && c.steps.dokonceno],
-      zrusene: ['Zrušené', (c) => c.cancelled],
-      vse: ['Vše', () => true],
+      ...(section ? {} : { ...CLOSED, vse: ['Vše', () => true] }),
     };
     if (section === 'servis') { delete all.planovat; delete all.montaz; }
     return all;
@@ -612,8 +616,8 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
   function search(s, section, f = {}) {
     const words = wordsOf(f.q);
     const exact = (c) => (words.length === 1 && fold(numberOf(c)) === words[0] ? 1 : 0);
-    const defs = filters(section);
-    const test = defs[f.stav]?.[1] ?? (words.length ? () => true : defs.aktivni[1]);
+    const defs = { ...filters(section), ...CLOSED };
+    const test = defs[f.stav]?.[1] ?? (words.length && !section ? () => true : defs.aktivni[1]);
     const inCategory = (x) => x.category === f.kat && (f.kat !== 'vrata' || !f.typ || x.subtype === f.typ);
     return s.cases.filter((c) => {
       if (c.deleted || !test(c)) return false;
@@ -761,7 +765,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
     FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
-    find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, filters, search, texts, wordsOf, addSamples,
+    find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CRM = api;
