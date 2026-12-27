@@ -539,8 +539,18 @@ test('reklamace u dodavatele', () => {
   throws(() => M.complain(s, c, { item: 900, supplier: sup, text: '' }), M.UserError);
   const x = M.complain(s, c, { item: 900, supplier: sup, text: 'Zlomená lišta' });
   eq([x.name, x.invoice, M.complaintState(x), M.needsPlan(c), M.onWay(s, c), ids(s, '', { stav: 'zbozi' })], ['Plisé', '8009', 'neodeslano', false, ['Plisé (reklamace)'], [c.id]]);
-  const m = M.mail(s, c, 'reklamace', null, x);
+  const m = M.mail(s, c, 'reklamace', null, [x]);
   eq([m.body.includes('Zlomená lišta'), m.body.includes('8009'), m.body.includes('900'), /[{}]/.test(m.body)], [true, true, true, false]);
+  // Víc kusů od jednoho dodavatele jde jedním e-mailem, závada je u každého zvlášť.
+  c.items.push({ ...c.items[0], id: 901, place: 'ložnice' });
+  const z = M.complain(s, c, { item: 901, supplier: sup, text: 'Chybí řetízek' });
+  eq(M.unsentWith(c, x), [x, z]);
+  const both = M.mail(s, c, 'reklamace', null, M.unsentWith(c, x)).body;
+  eq([both.includes('   Závada: Zlomená lišta\n2. Plisé'), both.includes('   Závada: Chybí řetízek'), both.includes('\nZávada:'), both.split('8009').length], [true, true, false, 2]);
+  M.setComplaint(s, c, z.id, 'zamitnuto');
+  eq([M.complaintState(x), M.unsentWith(c, x)], ['neodeslano', [x]]);
+  c.complaints.pop();
+  c.items.pop();
   eq(M.watch(s).map((w) => w.kind), ['reklamace']);
   M.setComplaint(s, c, x.id, 'odeslano');
   eq(M.watch(s), []);
@@ -553,11 +563,21 @@ test('reklamace u dodavatele', () => {
   eq([M.complaintState(x), x.how, M.needsPlan(c)], ['uznano', 'kus', false]);
   M.setComplaint(s, c, x.id, 'vyreseno');
   eq([M.complaintState(x), M.needsPlan(c), M.needsExchange(c, x)], ['vyreseno', true, false]);
-  // Po montáži se místo toho plánuje výměna u zákazníka.
+  // Kus přišel ještě před montáží, výměna u zákazníka potom není potřeba.
   M.setStep(s, c, 'montaz', M.today());
-  eq(M.needsExchange(c, x), true);
+  eq([M.needsExchange(c, x), M.complaintPath(s, c, x).over], [false, true]);
+  // Když dorazí až po montáži, plánuje se výměna a reklamace je do ní otevřená.
+  M.undoComplaint(s, c, x.id);
+  const names = () => M.complaintPath(s, c, x).steps.map((y) => `${y[0]}:${y[2]}`).join(' ');
+  eq([names(), M.complaintPath(s, c, x).wait], ['Odesláno:on Uznáno:on Nový kus dorazil:next Vyřešeno:', 'Čeká na nový kus']);
+  M.setComplaint(s, c, x.id, 'vyreseno');
+  eq([names(), M.needsExchange(c, x)], ['Odesláno:on Uznáno:on Nový kus dorazil:on Vyřešeno:next', true]);
   const n = M.createExchange(s, c.id, x.id);
-  eq([n.section, n.claim, n.origin, M.needsExchange(c, x)], ['servis', true, c.id, false]);
+  eq([n.section, n.claim, n.origin, M.needsExchange(c, x), M.complaintPath(s, c, x).over], ['servis', true, c.id, false, false]);
+  eq(M.claimPath(s, n).steps.map((y) => y[2]), ['on', 'next', '']);
+  n.steps.montaz = M.today();
+  eq(M.complaintPath(s, c, x).over, true);
+  delete n.steps.montaz;
   // Reklamace od zákazníka zná dodavatele a fakturu z původní zakázky a čeká na kus.
   eq(M.sourceOf(s, n, n.items[0]), { supplier: sup, invoice: '8009' });
   const y = M.complain(s, n, { item: n.items[0].id, supplier: sup, text: 'Znovu' });
