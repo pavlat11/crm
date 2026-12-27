@@ -133,6 +133,28 @@ const href = (path, query = {}) => {
   const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '' && v !== undefined && v !== null)).toString();
   return `#/${path}${q ? `?${q}` : ''}`;
 };
+/* Stránkování: číslo stránky je v adrese, takže návrat z detailu skončí na stejném místě. Počet na stránku si pamatuje prohlížeč. */
+const PAGE_SIZES = [25, 50, 100];
+const pageSizeKey = 'crm-na-stranku';
+const pageSize = () => (PAGE_SIZES.includes(Number(localStorage.getItem(pageSizeKey))) ? Number(localStorage.getItem(pageSizeKey)) : PAGE_SIZES[0]);
+/** Vrátí záznamy zvolené stránky a lištu pod seznam. Bez čísla v adrese je to první stránka. */
+function paged(list, path, q) {
+  const size = pageSize();
+  const last = Math.max(1, Math.ceil(list.length / size));
+  const now = Math.min(last, Math.max(1, Math.floor(Number(q.str)) || 1));
+  const from = (now - 1) * size;
+  const shown = list.slice(from, from + size);
+  if (list.length <= PAGE_SIZES[0]) return [shown, ''];
+  const to = (n) => href(path, { ...q, str: n > 1 ? n : '' });
+  const near = [...new Set([1, now - 1, now, now + 1, last])].filter((n) => n >= 1 && n <= last);
+  const arrow = (n, sign, label) => (n < 1 || n > last ? h`<span class="pgoff" aria-hidden="true">${sign}</span>` : h`<a href="${to(n)}" aria-label="${label}">${sign}</a>`);
+  return [shown, h`<div class="pager"><span>${from + 1} až ${from + shown.length} z ${list.length}</span>
+    ${last > 1 ? h`<nav aria-label="Stránky">${arrow(now - 1, '‹', 'Předchozí stránka')}${near.map((n, i) => h`${i && n - near[i - 1] > 1 ? h`<span>…</span>` : ''}<a href="${to(n)}" ${n === now ? raw('aria-current="page"') : ''} aria-label="Stránka ${n}">${n}</a>`)}${arrow(now + 1, '›', 'Další stránka')}</nav>` : ''}
+    <form data-do="nastranku" data-auto><label>Na stránku <select name="size">${options(PAGE_SIZES.map((n) => [n, n]), size)}</select></label></form></div>`];
+}
+/** Odkaz zpět na seznam tak, jak byl naposledy zobrazený, i s filtrem a stránkou. */
+const lastLists = new Map();
+const listHref = (path) => lastLists.get(path) ?? href(path);
 const people = (c) => S.users.filter((u) => c.users.includes(u.id));
 const supplierName = (id) => S.suppliers.find((x) => x.id === id)?.name ?? '';
 const byName = (a, b) => a.name.localeCompare(b.name, 'cs');
@@ -831,7 +853,7 @@ function pageInvoices(q) {
   const open = allPurchases().filter((x) => awaitsInvoice(x) && x.p.orderedOn && (!sup || x.p.supplier === sup) && fits(x)).sort((a, b) => a.p.orderedOn.localeCompare(b.p.orderedOn));
   const waiting = [...new Set(open.map(({ p }) => p.supplier))].map((id) => [id, open.filter(({ p }) => p.supplier === id)]);
   const past = enteredInvoices().filter((rs) => (!sup || rs[0].p.supplier === sup) && (!q.fa || rs[0].p.invoiceNo === q.fa) && rs.some(fits));
-  const shown = past.slice(0, Number(q.pocet) || 50);
+  const [shown, pager] = paged(past, 'faktury', q);
   const jobs = (rs) => h`${rs.slice(0, 4).map(({ c }) => h`<a href="#/z/${c.id}">${mark(`${CRM.numberOf(c)} ${c.customer}`, words)}</a>`)}${rs.length > 4 ? h`<details><summary>a další ${rs.length - 4}</summary>${rs.slice(4).map(({ c }) => h`<a href="#/z/${c.id}">${mark(`${CRM.numberOf(c)} ${c.customer}`, words)}</a>`)}</details>` : ''}`;
   const filtered = sup || q.q || q.fa;
   return ['faktury', h`<div class="head"><h1>Faktury dodavatelů</h1><button class="btn primary" data-supplierinvoice="${sup || ''}">${icon('plus')}Zadat fakturu</button></div>
@@ -846,7 +868,7 @@ function pageInvoices(q) {
     ${shown.length ? h`<div class="table bills"><div class="tr th"><span>Číslo faktury</span><span>Zakázky</span><span>Dodavatel</span><span>Datum</span><span></span></div>
       ${shown.map((rs) => h`<div class="tr"><span class="b1">${rs[0].p.invoiceNo ? h`<b>${mark(rs[0].p.invoiceNo, words)}</b>` : h`<span class="none">bez čísla</span>`}</span><div class="b2">${jobs(rs)}</div><span class="b3">${mark(supplierName(rs[0].p.supplier), words)}</span><span class="b5">${d(rs[0].p.invoiceOn)}</span><span class="b4"><button class="edit" data-invoiceedit="${rs.map(({ p }) => p.id).join()}" aria-label="Upravit fakturu" title="Upravit nebo zrušit">${icon('upravit')}</button></span></div>`)}</div>`
     : h`<p class="empty">${filtered ? 'Tomuto výběru nic neodpovídá.' : 'Zatím není zadaná žádná faktura.'}</p>`}
-    ${past.length > shown.length ? h`<p class="pager"><a class="btn" href="${href('faktury', { ...q, pocet: shown.length + 50 })}">Zobrazit starší</a></p>` : ''}`];
+    ${pager}`];
 }
 
 /* ---------- Reklamace ---------- */
@@ -949,12 +971,16 @@ function pageComplaints(q) {
   const done = all.filter((y) => paths.get(y).over).sort((a, b) => b.x.solvedOn.localeCompare(a.x.solvedOn));
   const claims = openClaims().filter(claimFits).sort((a, b) => a.receivedOn.localeCompare(b.receivedOn));
   const past = S.cases.filter((c) => c.claim && !c.deleted && !openClaims().includes(c) && claimFits(c)).sort((a, b) => (b.steps.montaz ?? '').localeCompare(a.steps.montaz ?? ''));
+  // Vyřešené z obou stran v jednom seznamu, naposledy vyřešené nahoře.
+  const solvedOn = (x) => (x.x ? x.x.solvedOn : x.steps.montaz ?? '');
+  const solved = [...done, ...past].sort((a, b) => solvedOn(b).localeCompare(solvedOn(a)));
+  const [shown, pager] = paged(solved, 'reklamace', q);
   const list = (rows) => h`<section class="card claimlist">${rows}</section>`;
   return ['reklamace', h`<div class="head"><h1>Reklamace <small>${open.length + claims.length}</small></h1></div>
     <form class="filters" data-do="filtr" data-path="reklamace" data-auto>${pageSearch(q.q, 'v reklamacích')}${words.length ? h`<a class="link" href="#/reklamace">Zrušit hledání</a>` : ''}</form>
     <h2>U dodavatelů <small>${open.length || ''}</small></h2>${open.length ? list(open.map((y) => complaintRow(y, true))) : h`<p class="empty">${words.length ? 'Hledání tu nic neodpovídá.' : 'Žádná otevřená reklamace. Založíte ji v zakázce tlačítkem Reklamovat.'}</p>`}
     <h2>Od zákazníků <small>${claims.length || ''}</small></h2>${claims.length ? list(claims.map(claimRow)) : h`<p class="empty">${words.length ? 'Hledání tu nic neodpovídá.' : 'Žádná otevřená reklamace. Založíte ji u hotové zakázky tlačítkem Reklamovat.'}</p>`}
-    ${done.length + past.length ? h`<details class="gap" ${words.length ? 'open' : ''}><summary>Vyřešené (${done.length + past.length})</summary>${done.length ? h`<h2>U dodavatelů</h2>${list(done.slice(0, 60).map((y) => complaintRow(y, true)))}` : ''}${past.length ? h`<h2>Od zákazníků</h2>${list(past.slice(0, 60).map(claimRow))}` : ''}</details>` : ''}`];
+    ${solved.length ? h`<details class="gap" data-fold="reklamace" ${words.length || q.str || folds.get('reklamace') ? 'open' : ''}><summary>Vyřešené (${solved.length})</summary>${list(shown.map((x) => (x.x ? complaintRow(x, true) : claimRow(x))))}${pager}</details>` : ''}`];
 }
 
 /* ---------- Historie ---------- */
@@ -963,7 +989,7 @@ const changes = (e, words = []) => (e.detail?.length ? h`<ul class="diff">${e.de
 /** Kdo, kdy a co změnil, napříč všemi záznamy. */
 function pageHistory(q) {
   const list = CRM.history(S, q);
-  const shown = list.slice(0, Number(q.pocet) || 100);
+  const [shown, pager] = paged(list, 'historie', q);
   const words = CRM.wordsOf(q.q);
   const days = [...new Set(shown.map(({ e }) => e.at.slice(0, 10)))];
   const who = (id) => S.users.find((u) => u.id === id);
@@ -977,7 +1003,7 @@ function pageHistory(q) {
     ${shown.length ? days.map((day) => h`<h2>${dayName(day)}</h2><section class="card hist">${shown.filter(({ e }) => e.at.startsWith(day)).map(({ e, c }) => h`<div class="hrow"><time>${e.at.slice(11)}</time><span class="hwho">${who(e.user) ? h`${badge(who(e.user))}<span>${who(e.user).name}</span>` : ''}</span>
       <span class="hcase">${!c ? h`<span class="none">Nastavení</span>` : c.deleted ? h`<span class="none">${CRM.numberOf(c)} ${mark(c.customer, words)}, v koši</span>` : h`<a href="#/z/${c.id}">${mark(CRM.numberOf(c), words)} ${mark(c.customer, words)}</a>`}</span>
       <div><p class="text">${e.kind === 'poznamka' ? h`<b>Poznámka:</b> ` : ''}${mark(e.text, words)}</p>${changes(e, words)}</div></div>`)}</section>`) : h`<p class="empty">Tomuto výběru nic neodpovídá.</p>`}
-    ${list.length > shown.length ? h`<p class="pager"><a class="btn" href="${href('historie', { ...q, pocet: shown.length + 100 })}">Zobrazit starší</a></p>` : ''}
+    ${pager}
     <p class="legend"><small>Zatím se nikdo nepřihlašuje. Jako autor se zapisuje ten, kdo je vybraný v <a href="#/nastaveni">Nastavení</a>.</small></p>`];
 }
 
@@ -1174,13 +1200,13 @@ function pageCustomers(q) {
   const words = CRM.wordsOf(q.q);
   const list = CRM.customers(S).filter((x) => { const t = CRM.fold(`${x.customer} ${x.contact} ${x.phone} ${x.phone.replace(/\s/g, '')} ${x.email} ${x.address}`); return words.every((w) => t.includes(w)); })
     .sort((a, b) => a.customer.localeCompare(b.customer, 'cs'));
-  const shown = list.slice(0, Number(q.pocet) || 100);
+  const [shown, pager] = paged(list, 'zakaznici', q);
   return ['zakaznici', h`<div class="head"><h1>Zákazníci <small>${list.length}</small></h1></div>
     <form class="filters" data-do="filtr" data-path="zakaznici" data-auto><input type="search" name="q" value="${q.q}" placeholder="Jméno, telefon, adresa" aria-label="Hledat zákazníka"></form>
     ${shown.length ? h`<div class="table people-t"><div class="tr th"><span>Zákazník</span><span>Telefon</span><span>Adresa</span><span>Záznamů</span><span>Naposledy</span><span>Příští servis</span></div>
       ${shown.map((x) => { const due = x.cases.map((c) => CRM.serviceDue(S, c)).filter(Boolean).sort()[0]; return h`<a class="tr" href="${customerHref(x.key)}"><span><b>${mark(x.customer, words)}</b></span><span>${mark(x.phone, words)}</span><span>${mark(x.address, words)}</span><span>${x.cases.length}</span><span>${d(x.cases[0].receivedOn)}</span><span>${due ? d(due) : ''}</span></a>`; })}</div>`
     : h`<p class="empty">${words.length ? 'Tomuto hledání nikdo neodpovídá.' : 'Zákazníci se tu objeví sami, jakmile založíte první poptávku nebo zakázku.'}</p>`}
-    ${list.length > shown.length ? h`<p class="pager"><a class="btn" href="${href('zakaznici', { ...q, pocet: shown.length + 100 })}">Zobrazit další</a></p>` : ''}`];
+    ${pager}`];
 }
 function pageCustomer(key) {
   const x = CRM.customers(S).find((y) => y.key === key);
@@ -1190,7 +1216,7 @@ function pageCustomer(key) {
   const installed = jobs.filter((c) => c.section !== 'servis' && planEnd(c)).flatMap((c) => c.items.map((it) => [it, c]));
   const notes = x.cases.flatMap((c) => c.events.filter((e) => e.kind === 'poznamka').map((e) => [e, c])).sort((a, b) => b[0].at.localeCompare(a[0].at));
   const info = (label, value) => (value ? h`<div><dt>${label}</dt><dd>${value}</dd></div>` : '');
-  return ['zakaznici', h`<header class="casehead"><div class="ch-top"><div><p class="crumb"><a href="#/zakaznici">Zákazníci</a></p><h1>${x.customer}</h1></div>
+  return ['zakaznici', h`<header class="casehead"><div class="ch-top"><div><p class="crumb"><a href="${listHref('zakaznici')}">Zákazníci</a></p><h1>${x.customer}</h1></div>
       <dl class="money"><div><dt>Zakázky a servisy</dt><dd>${jobs.length}</dd></div></dl>
       <div class="actions"><button class="btn primary" data-open="proneho">${icon('plus')}Nový záznam</button><button class="btn" data-open="kontakt">Upravit kontakt</button></div></div></header>
     <dialog id="proneho"><h2>Co chcete založit?</h2><div class="choices">${map(SECTIONS, (k, s) => h`<a href="${href(`nova/${k}`, { z: key })}">${icon(k)}${s.one}</a>`)}</div>${closeBtn}</dialog>
@@ -1215,13 +1241,13 @@ function pageList(section, f, closed = false) {
   const asBoard = section && !closed && localStorage.getItem(viewKey) === 'nastenka';
   const found = asBoard ? CRM.search(S, section, { ...f, stav: 'aktivni' }) : sorted(CRM.search(S, section, f), f.raz);
   const aside = section && !closed && f.q ? CRM.search(S, section, { q: f.q, stav: 'vyrizene' }).length : 0;
-  const shown = found.slice(0, Number(f.pocet) || 100);
+  const [shown, pager] = paged(found, path, f);
   const count = (extra) => CRM.search(S, section, { ...f, ...extra }).length;
-  const tab = (kat, label) => h`<a href="${href(path, { ...f, kat, typ: '' })}" ${(f.kat ?? '') === kat ? raw('aria-current="true"') : ''}>${kat ? icon(kat) : ''}${label} <small>${count({ kat, typ: '' })}</small></a>`;
+  const tab = (kat, label) => h`<a href="${href(path, { ...f, kat, typ: '', str: '' })}" ${(f.kat ?? '') === kat ? raw('aria-current="true"') : ''}>${kat ? icon(kat) : ''}${label} <small>${count({ kat, typ: '' })}</small></a>`;
   const installers = S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]);
   const head = (k, l) => {
     const now = f.raz === k ? '↑' : f.raz === `-${k}` ? '↓' : '';
-    return h`<a href="${href(path, { ...f, raz: now === '↑' ? `-${k}` : k })}" title="Seřadit">${l} ${now}</a>`;
+    return h`<a href="${href(path, { ...f, raz: now === '↑' ? `-${k}` : k, str: '' })}" title="Seřadit">${l} ${now}</a>`;
   };
   const filtered = f.platba || f.kdo || f.dod || f.typ || f.kat || f.q || (f.stav && !['aktivni', 'vyrizene'].includes(f.stav)) || (closed && section);
   return [closed ? 'vyrizene' : section, h`<div class="head"><h1>${closed ? 'Vyřízené' : section ? SECTIONS[section].label : f.q ? 'Hledání' : defs[state][0]} <small>${asBoard ? '' : found.length}</small></h1>
@@ -1238,7 +1264,7 @@ function pageList(section, f, closed = false) {
       ${filtered ? h`<a class="link" href="#/${path}">Zrušit filtry</a>` : ''}</form>
     ${asBoard ? board(section, found) : shown.length ? table(shown, head, CRM.wordsOf(f.q), closed) : h`<p class="empty">${filtered ? 'Tomuto výběru nic neodpovídá.' : closed ? 'Zatím není nic vyřízené.' : 'Zatím tu nic není.'}</p>`}
     ${aside ? h`<p class="other">Hledání odpovídá i něco vyřízeného: <a href="${href('vyrizene', { sekce: section, q: f.q })}">zobrazit ve Vyřízených (${aside})</a></p>` : ''}
-    ${!asBoard && found.length > shown.length ? h`<p class="pager"><a class="btn" href="${href(path, { ...f, pocet: shown.length + 100 })}">Zobrazit další</a></p>` : ''}${section === 'poptavka' && !closed && !asBoard ? offerBox() : ''}`, section || closed ? '' : f.q];
+    ${asBoard ? '' : pager}${section === 'poptavka' && !closed && !asBoard ? offerBox() : ''}`, section || closed ? '' : f.q];
 }
 
 /** Kolik poptávek za rok dopadlo zakázkou a proč ostatní ne. */
@@ -1478,7 +1504,7 @@ function pageDetail(c) {
   }
   const mainBtn = actions.length ? raw(actions[0].s.replace('class="btn"', 'class="btn primary"')) : '';
   return [closed ? 'vyrizene' : c.section, h`<header class="casehead"><div class="ch-top"><div>
-      <p class="crumb">${closed ? h`<a href="#/vyrizene">Vyřízené</a> / ` : ''}<a href="${href(SECTIONS[c.section].path)}">${SECTIONS[c.section].label}</a> / <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
+      <p class="crumb">${closed ? h`<a href="${listHref('vyrizene')}">Vyřízené</a> / ` : ''}<a href="${listHref(SECTIONS[c.section].path)}">${SECTIONS[c.section].label}</a> / <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
       <h1>${c.customer}</h1><p class="meta">${pill(c)}<span>${icon(c.category)}${catLabel(c)}</span>${c.claim ? h`<span class="pill part">Reklamace</span>` : ''}</p></div>
     <div class="actions">${mainBtn}<button class="btn" data-open="dalsi">Další</button>${complainBtn}</div></div>
     ${repair ? h`<ol class="flow repair">${serviceFlow(c)}</ol>`
@@ -1609,6 +1635,7 @@ function render() {
   const SIDEWAYS = '.board, .chiprow, .cal';
   const side = shownHash === location.hash ? [...app.querySelectorAll(SIDEWAYS)].map((x) => x.scrollLeft) : [];
   shownHash = location.hash;
+  lastLists.set(location.hash.slice(2).split('?')[0], location.hash);
   const [nav, content, q] = route();
   app.innerHTML = layout(nav, content, q);
   document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Firma Janů CRM`;
@@ -1705,6 +1732,15 @@ const ACTIONS = {
     if (/[?&]q=/.test(location.hash)) go(href('kalendar', { den: new URLSearchParams(location.hash.split('?')[1]).get('den') ?? '' }));
   },
   zobrazeni(el) { localStorage.setItem(viewKey, el.dataset.view); },
+  nastranku(el, f) {
+    localStorage.setItem(pageSizeKey, f.get('size'));
+    const [path, query] = location.hash.split('?');
+    const q = new URLSearchParams(query);
+    if (!q.has('str')) return undefined;
+    q.delete('str'); // jiný počet na stránku začíná zase od první
+    go(`${path}${q.size ? `?${q}` : ''}`);
+    return null;
+  },
   hledat: (el, f) => { clearTimeout(typing); go(href('vse', { q: text(f, 'q') })); return null; },
   filtr: (el, f) => { clearTimeout(typing); go(href(el.dataset.path, Object.fromEntries(f))); return null; },
   async ukazka() { await change((s) => { CRM.addSamples(s); CRM.logShared(s, 'Vložena ukázková data'); }); pendingFlash = 'Ukázková data jsou vložená. Smažete je v Nastavení tlačítkem „Smazat vše“.'; go('#/?kdo=vsichni'); return null; },
