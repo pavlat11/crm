@@ -899,13 +899,15 @@ const claimCard = (path, info, acts) => h`<div class="complaint"><div class="cp-
     <div class="cp-path">${path.over ? '' : h`<p class="cp-wait ${path.late ? 'late' : ''}"><b>${path.wait}</b> ${path.since ? daysSince(path.since) : ''}</p>`}
       <ol class="axis">${path.steps.map(([label, on, tone]) => h`<li class="${tone}"><i>${tone === 'on' ? icon('check') : ''}</i><b>${label}</b><small>${on ? d(on) : ''}</small></li>`)}</ol></div>
     <div class="cp-acts">${acts}</div></div>`;
+/** Ve společném seznamu je vidět, čí reklamace to je. */
+const sideTag = (k) => h`<small class="cp-side ${k}">${CLAIM_SIDES[k][0]}</small>`;
 /** Reklamace u dodavatele s tlačítkem, které ji posune dál. */
-function complaintRow({ c, x }, linked = false) {
+function complaintRow({ c, x }, linked = false, tagged = false) {
   const state = CRM.complaintState(x);
   const act = (to, text, main) => h`<button class="btn small ${main ? 'primary' : ''}" data-do="stavreklamace" data-row="${c.id}" data-id="${x.id}" data-to="${to}">${text}</button>`;
   const swap = S.cases.find((y) => y.id === x.exchange && !y.deleted);
   const shots = c.photos.filter((p) => p.complaint === x.id);
-  return claimCard(CRM.complaintPath(S, c, x), h`<b>${x.name}</b>${linked ? h` <a class="cp-job" href="#/z/${c.id}">${CRM.numberOf(c)} ${c.customer}</a>` : ''}<p class="text">${x.text}</p>
+  return claimCard(CRM.complaintPath(S, c, x), h`${tagged ? sideTag('dodavatel') : ''}<b>${x.name}</b>${linked ? h` <a class="cp-job" href="#/z/${c.id}">${CRM.numberOf(c)} ${c.customer}</a>` : ''}<p class="text">${x.text}</p>
       <small>${supplierName(x.supplier)}${x.invoice ? `, faktura ${x.invoice}` : ''}${x.how ? `, ${CRM.REMEDY[x.how][0].toLowerCase()}` : ''}${x.dueOn && !x.solvedOn ? `, slíbeno ${d(x.dueOn)}` : ''}</small>
       ${shots.length ? h`<div class="photos" data-case="${c.id}">${shots.map(photoThumb)}</div>` : ''}`,
   h`${state === 'neodeslano' ? h`<button class="btn small primary" data-claimmail="${x.id}" data-row="${c.id}">${icon('mail')}E-mail</button>${act('odeslano', 'Odesláno bez e-mailu')}`
@@ -917,9 +919,9 @@ function complaintRow({ c, x }, linked = false) {
       <button class="link" data-do="reklamacezpet" data-row="${c.id}" data-id="${x.id}" ${state === 'neodeslano' ? raw('data-confirm="Smazat tuto reklamaci?"') : ''}>${state === 'neodeslano' ? 'Smazat' : 'Vrátit zpět'}</button>`);
 }
 /** Reklamace od zákazníka. Je to záruční servis, tady stačí nejbližší krok. */
-function claimRow(c) {
+function claimRow(c, tagged = false) {
   const state = CRM.serviceState(c);
-  return claimCard(CRM.claimPath(S, c), h`<b>${c.customer}</b> <a class="cp-job" href="#/z/${c.id}">${CRM.numberOf(c)}</a><p class="text">${c.note || CRM.goods(c)}</p><small>${[c.note && CRM.goods(c), c.address].filter(Boolean).join(', ')}</small>`,
+  return claimCard(CRM.claimPath(S, c), h`${tagged ? sideTag('zakaznik') : ''}<b>${c.customer}</b> <a class="cp-job" href="#/z/${c.id}">${CRM.numberOf(c)}</a><p class="text">${c.note || CRM.goods(c)}</p><small>${[c.note && CRM.goods(c), c.address].filter(Boolean).join(', ')}</small>`,
     c.cancelled || state === 'vyreseno' ? h`<a class="btn small" href="#/z/${c.id}">Otevřít</a>`
       : h`${state === 'novy' ? h`<button class="btn small primary" data-plan="${c.id}">Naplánovat</button>` : state === 'plan' ? h`<button class="btn small primary" data-solve="${c.id}">Vyřešeno</button>`
         : CRM.toOrder(c) ? h`<button class="btn small primary" data-orders="${c.id}">Objednat díl</button>` : h`<button class="btn small primary" data-delivery="${c.id}">Díl dorazil</button>`}<a class="btn small" href="#/z/${c.id}">Otevřít</a>`);
@@ -974,27 +976,59 @@ function openVerdict(id, complaint) {
     <fieldset class="pick"><legend>Jak to dodavatel vyřeší</legend><div class="cats">${map(CRM.REMEDY, (k, [l]) => h`<label><input type="radio" name="how" value="${k}" ${k === 'kus' ? 'checked' : ''}><span>${l}</span></label>`)}</div></fieldset>
     ${field('Slíbeno do (nepovinné)', 'dueOn', '', 'type="date"')}<div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>`, 'okno');
 }
+/* Stavy reklamací ve filtru: [název, na čí straně, test]. Bez strany platí pro obě. */
+const CLAIM_STATES = {
+  otevrene: ['Otevřené', '', (r) => !r.path.over], pozde: ['Čeká moc dlouho', '', (r) => !r.path.over && r.path.late],
+  neodeslano: ['Neodeslané', 'dodavatel'], odeslano: ['Čeká na vyjádření', 'dodavatel'], uznano: ['Uznané, čeká na vyřízení', 'dodavatel'], zamitnuto: ['Zamítnuté, neuzavřené', 'dodavatel'], vymena: ['Čeká na výměnu u zákazníka', 'dodavatel'],
+  novy: ['Naplánovat termín', 'zakaznik'], dil: ['Čeká na díl', 'zakaznik'], plan: ['Naplánovaná oprava', 'zakaznik'],
+  vyresene: ['Vyřešené', '', (r) => r.path.over],
+};
+const CLAIM_SIDES = { dodavatel: ['U dodavatele', 'U dodavatelů'], zakaznik: ['Od zákazníka', 'Od zákazníků'] };
+const inClaimState = (r, k) => (CLAIM_STATES[k][2] ? CLAIM_STATES[k][2](r) : r.side === CLAIM_STATES[k][1] && r.state === k);
+/** Reklamace z obou stran v jednom seznamu, ať se dají společně filtrovat, řadit a stránkovat. */
+function claimRows() {
+  const ours = CRM.allComplaints(S).map(({ c, x }) => {
+    const path = CRM.complaintPath(S, c, x);
+    const state = CRM.complaintState(x);
+    return { side: 'dodavatel', c, x, path, state: path.over ? 'vyresene' : state === 'vyreseno' ? 'vymena' : state, solved: x.solvedOn, suppliers: () => [x.supplier] };
+  });
+  const theirs = S.cases.filter((c) => c.claim && !c.deleted).map((c) => {
+    const path = CRM.claimPath(S, c);
+    return { side: 'zakaznik', c, path, state: path.over ? 'vyresene' : CRM.serviceState(c), solved: c.steps.montaz ?? c.cancelledOn, suppliers: () => [...c.purchases.map((p) => p.supplier), ...c.items.map((i) => CRM.sourceOf(S, c, i).supplier)] };
+  });
+  return [...ours, ...theirs];
+}
 function pageComplaints(q) {
   const words = CRM.wordsOf(q.q);
-  const fits = (...parts) => { const hay = CRM.fold(parts.join(' ')); return words.every((w) => hay.includes(w)); };
-  const ofJob = (c) => [CRM.numberOf(c), c.customer, c.phone, c.phone.replace(/\s/g, ''), c.address];
-  const claimFits = (c) => fits(...ofJob(c), c.description, CRM.goods(c), CRM.status(c)[0]);
-  const paths = new Map(CRM.allComplaints(S).filter(({ c, x }) => fits(...ofJob(c), x.name, x.text, supplierName(x.supplier), x.invoice, CRM.COMPLAINT[CRM.complaintState(x)][0])).map((y) => [y, CRM.complaintPath(S, y.c, y.x)]));
-  const all = [...paths.keys()];
-  const open = all.filter((y) => !paths.get(y).over).sort((a, b) => paths.get(a).since.localeCompare(paths.get(b).since)); // nejdéle čekající nahoře
-  const done = all.filter((y) => paths.get(y).over).sort((a, b) => b.x.solvedOn.localeCompare(a.x.solvedOn));
-  const claims = openClaims().filter(claimFits).sort((a, b) => a.receivedOn.localeCompare(b.receivedOn));
-  const past = S.cases.filter((c) => c.claim && !c.deleted && !openClaims().includes(c) && claimFits(c)).sort((a, b) => (b.steps.montaz ?? '').localeCompare(a.steps.montaz ?? ''));
-  // Vyřešené z obou stran v jednom seznamu, naposledy vyřešené nahoře.
-  const solvedOn = (x) => (x.x ? x.x.solvedOn : x.steps.montaz ?? '');
-  const solved = [...done, ...past].sort((a, b) => solvedOn(b).localeCompare(solvedOn(a)));
-  const [shown, pager] = paged(solved, 'reklamace', q);
-  const list = (rows) => h`<section class="card claimlist">${rows}</section>`;
-  return ['reklamace', h`<div class="head"><h1>Reklamace <small>${open.length + claims.length}</small></h1></div>
-    <form class="filters" data-do="filtr" data-path="reklamace" data-auto>${pageSearch(q.q, 'v reklamacích')}${words.length ? h`<a class="link" href="#/reklamace">Zrušit hledání</a>` : ''}</form>
-    <h2>U dodavatelů <small>${open.length || ''}</small></h2>${open.length ? list(open.map((y) => complaintRow(y, true))) : h`<p class="empty">${words.length ? 'Hledání tu nic neodpovídá.' : 'Žádná otevřená reklamace. Založíte ji v zakázce tlačítkem Reklamovat.'}</p>`}
-    <h2>Od zákazníků <small>${claims.length || ''}</small></h2>${claims.length ? list(claims.map(claimRow)) : h`<p class="empty">${words.length ? 'Hledání tu nic neodpovídá.' : 'Žádná otevřená reklamace. Založíte ji u hotové zakázky tlačítkem Reklamovat.'}</p>`}
-    ${solved.length ? h`<details class="gap" data-fold="reklamace" ${words.length || q.str || folds.get('reklamace') ? 'open' : ''}><summary>Vyřešené (${solved.length})</summary>${list(shown.map((x) => (x.x ? complaintRow(x, true) : claimRow(x))))}${pager}</details>` : ''}`];
+  // Stav, který má jen jedna strana, ji rovnou vybere.
+  const side = CLAIM_SIDES[q.typ] ? q.typ : CLAIM_STATES[q.stav]?.[1] ?? '';
+  const state = CLAIM_STATES[q.stav] && (!side || !CLAIM_STATES[q.stav][1] || CLAIM_STATES[q.stav][1] === side) ? q.stav : 'otevrene';
+  const every = claimRows();
+  const fits = ({ c, x }) => {
+    const hay = CRM.fold([CRM.numberOf(c), c.customer, c.phone, c.phone.replace(/\s/g, ''), c.address, ...(x ? [x.name, x.text, supplierName(x.supplier), x.invoice] : [c.description, CRM.goods(c)])].join(' '));
+    return words.every((w) => hay.includes(w));
+  };
+  const rows = every.filter((r) => (!q.dod || r.suppliers().includes(Number(q.dod))) && fits(r));
+  const mine = rows.filter((r) => !side || r.side === side);
+  // Otevřené: nejdřív ty, co čekají moc dlouho, a v nich nejstarší. Vyřešené: naposledy vyřešené nahoře.
+  const found = mine.filter((r) => inClaimState(r, state)).sort((a, b) => (state === 'vyresene' ? (b.solved || '').localeCompare(a.solved || '') : b.path.late - a.path.late || a.path.since.localeCompare(b.path.since)));
+  const [shown, pager] = paged(found, 'reklamace', q);
+  const keeps = (k) => !CLAIM_STATES[state][1] || CLAIM_STATES[state][1] === k; // stav platí i na záložce k
+  const sideCount = (k) => rows.filter((r) => (!k || r.side === k) && inClaimState(r, keeps(k) ? state : 'otevrene')).length;
+  const tab = (k, label) => h`<a href="${href('reklamace', { ...q, typ: k, stav: keeps(k) ? q.stav : '', str: '' })}" ${side === k ? raw('aria-current="true"') : ''}>${label} <small>${sideCount(k)}</small></a>`;
+  const stateOptions = (group) => options(Object.entries(CLAIM_STATES).filter(([, v]) => v[1] === group).map(([k, v]) => [k, `${v[0]} (${mine.filter((r) => inClaimState(r, k)).length})`]), state);
+  const used = new Set(every.flatMap((r) => r.suppliers()));
+  const filtered = side || q.dod || words.length || state !== 'otevrene';
+  const solved = state === 'vyresene' ? 0 : mine.filter((r) => r.path.over).length;
+  return ['reklamace', h`<div class="head"><h1>Reklamace <small>${found.length}</small></h1></div>
+    <nav class="tabs" aria-label="Typ reklamace">${tab('', 'Vše')}${map(CLAIM_SIDES, (k, [, label]) => tab(k, label))}</nav>
+    <form class="filters" data-do="filtr" data-path="reklamace" data-auto><input type="hidden" name="typ" value="${side}">${pageSearch(q.q, 'v reklamacích')}
+      <select name="stav" aria-label="Stav" class="${state === 'otevrene' ? '' : 'set'}">${stateOptions('')}${map(CLAIM_SIDES, (k, [, label]) => (side && side !== k ? '' : h`<optgroup label="${label}">${stateOptions(k)}</optgroup>`))}</select>
+      <select name="dod" aria-label="Dodavatel" class="${q.dod ? 'set' : ''}"><option value="">Všichni dodavatelé</option>${options(S.suppliers.filter((x) => used.has(x.id)).sort(byName).map((x) => [x.id, x.name]), q.dod)}</select>
+      ${filtered ? h`<a class="link" href="#/reklamace">Zrušit filtry</a>` : ''}</form>
+    ${shown.length ? h`<section class="card claimlist">${shown.map((r) => (r.x ? complaintRow(r, true, !side) : claimRow(r.c, !side)))}</section>` : h`<p class="empty">${filtered ? 'Tomuto výběru nic neodpovídá.' : 'Žádná otevřená reklamace. Založíte ji v zakázce tlačítkem Reklamovat.'}</p>`}
+    ${pager}
+    ${words.length && solved ? h`<p class="other">Hledání odpovídá i něco vyřešeného: <a href="${href('reklamace', { ...q, stav: 'vyresene', str: '' })}">zobrazit vyřešené (${solved})</a></p>` : ''}`];
 }
 
 /* ---------- Historie ---------- */
