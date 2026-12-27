@@ -188,11 +188,10 @@ const LOOKS = {
   menu: ['Kratší menu', 'Hlavních šest položek nahoře, ostatní menší dole.'],
   ukoly: ['Přehled jako seznam úkolů', 'Místo více bloků jeden seznam „Co dnes udělat“.'],
   detail: ['Čistší detail', 'Nahoře jedno hlavní tlačítko, platby, objednávky a historie se rozbalují.'],
-  osa: ['Osa se čtyřmi fázemi', 'Příprava, Objednávka, Montáž, Platba. Kroky se ukážou po kliknutí na fázi.'],
 };
 const lookKey = 'crm-puvodni-vzhled';
 function oldLooks() {
-  try { const x = JSON.parse(localStorage.getItem(lookKey)); return Array.isArray(x) ? x : []; } catch { return []; }
+  try { const x = JSON.parse(localStorage.getItem(lookKey)); return Array.isArray(x) ? x.filter((k) => LOOKS[k]) : []; } catch { return []; }
 }
 const look = (k) => !oldLooks().includes(k);
 const asInstaller = () => look('monter') && Boolean(S.users.find((u) => u.id === S.me)?.installer);
@@ -1385,9 +1384,8 @@ const SHORT = { kontakt: 'Kontaktován', nabidka: 'Nabídka', fap: 'Faktura doda
 const stepOpener = (c, k) => (k === 'termin' ? h`data-plan="${c.id}" data-install="1"` : k === 'objednano' ? h`data-orders="${c.id}"` : k === 'dorazilo' ? h`data-delivery="${c.id}"` : k === 'zaplaceno' ? h`data-payments="${c.id}"` : k === 'fap' && c.purchases.length ? h`data-arrivals="${c.id}"` : h`data-open="krok-${k}"`);
 const invoiceDay = (c, p) => h`<button class="link" data-arrivals="${c.id}" title="Změnit nebo zrušit">${d(p.invoiceOn)}</button>`;
 const openTab = { id: 0, name: 'produkty' };
-/** Které části detailu a která fáze osy jsou rozbalené, ať to po uložení zůstane stejné. */
+/** Které části detailu jsou rozbalené, ať to po uložení zůstane stejné. */
 const folds = new Map();
-const openPhase = { id: 0, name: '' };
 function fold(c, key, title, sum, body, open = false, tone = '') {
   const k = `${c.id}-${key}`;
   return h`<details class="card fold" data-fold="${k}" ${folds.get(k) ?? open ? 'open' : ''}><summary><b>${title}</b><span class="${tone}">${sum}</span></summary><div>${body}</div></details>`;
@@ -1410,31 +1408,6 @@ function paymentsSum(c) {
   if (paid) return [`zaplaceno ${kc(paid)}${rest ? `, zbývá ${kc(rest)}` : ''}`, 'wait'];
   if (CRM.depositState(c)) return [`záloha ${kc(c.deposit.amount)} ${CRM.depositState(c) === 'nova' ? 'není vystavená' : 'čeká na zaplacení'}`, 'wait'];
   return [c.price === null ? 'zatím nic' : `cena ${kc(c.price)}, zatím nic nezaplaceno`, ''];
-}
-
-/** Osa se čtyřmi fázemi. Kroky vybrané fáze se ukážou pod ní. */
-const PHASES = { priprava: ['Příprava', ['zamereno']], objednavka: ['Objednávka', ['objednano', 'fap', 'dorazilo']], montaz: ['Montáž', ['termin', 'montaz']], platba: ['Platba', ['fav', 'zaplaceno']] };
-const MISSING = { zamereno: 'zaměření', objednano: 'objednávka', fap: 'faktura dodavatele', dorazilo: 'zboží', termin: 'termín', montaz: 'montáž', fav: 'faktura', zaplaceno: 'zaplacení' };
-function phaseFlow(c, steps, next, cell) {
-  if (openPhase.id !== c.id) Object.assign(openPhase, { id: c.id, name: '' });
-  const deposit = CRM.depositState(c);
-  const phases = Object.entries(PHASES).map(([k, [label, all]]) => {
-    const keys = all.filter((x) => steps[x]);
-    const unpaid = k === 'platba' && c.free;
-    const done = keys.filter((x) => c.steps[x] && !CRM.partial(c, x));
-    const missing = keys.filter((x) => !done.includes(x)).map((x) => MISSING[x]);
-    const extra = k === 'priprava' && deposit ? 1 : 0;
-    if (extra && deposit !== 'zaplacena') missing.push('záloha');
-    const total = keys.length + extra;
-    const count = total - missing.length;
-    const half = keys.some((x) => CRM.partial(c, x));
-    const tone = unpaid ? '' : !missing.length ? 'on' : half ? 'part' : keys.includes(next) ? 'next' : count ? 'part' : '';
-    const last = done.map((x) => c.steps[x]).sort().at(-1);
-    return { k, label, keys, tone, extra, small: unpaid ? 'Neplatí se' : tone === 'on' ? (last ? d(last) : '') : h`${count} ze ${total}${tone && missing.length ? h`<span class="long">, zbývá ${missing[0]}</span>` : ''}` };
-  });
-  const open = phases.find((x) => x.k === openPhase.name);
-  return h`<ol class="flow phases">${phases.map((x) => h`<li class="${x.tone}"><button data-do="faze" data-phase="${x.k}" aria-expanded="${x === open}"><b>${x.tone === 'on' ? icon('check') : ''}${x.label}</b><small>${x.small}</small></button></li>`)}</ol>
-    ${open ? h`<ol class="flow substeps" aria-label="${open.label}, kroky">${open.keys.map(cell)}${open.extra ? depositStep(c) : ''}</ol>` : ''}`;
 }
 
 /** Peníze v hlavičce: cena, kolik je zaplaceno a kolik zbývá. */
@@ -1579,7 +1552,7 @@ function pageDetail(c) {
       ${repair ? serviceButtons(c) : job && next ? h`<button class="btn ${next === 'objednano' && CRM.depositState(c) === 'vystavena' ? '' : 'primary'}" ${next === 'objednano' ? h`data-orders="${c.id}"` : stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : next === 'zaplaceno' ? 'Zapsat platbu' : h`${icon('check')}${steps[next]}`}</button>` : ''}
       ${job && !repair && !c.cancelled && next !== 'objednano' && CRM.toOrder(c) ? h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat zbývající</button>` : ''}
       <a class="btn" href="#/z/${c.id}/upravit">Upravit</a><button class="btn" data-open="dalsi">Další</button>${canComplain(c) ? h`<button class="quiet" ${c.steps.montaz ? raw('data-open="druhreklamace"') : h`data-complain="${c.id}"`}>Reklamovat</button>` : ''}</div></div>`}
-    ${repair ? h`<ol class="flow repair">${serviceFlow(c)}</ol>` : job && look('osa') ? phaseFlow(c, steps, next, stepCell)
+    ${repair ? h`<ol class="flow repair">${serviceFlow(c)}</ol>`
     : h`<ol class="flow">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}</ol>`}</header>
   ${repair ? '' : map(steps, (k, l) => (['termin', 'objednano', 'dorazilo', 'zaplaceno'].includes(k) ? '' : stepDialog(c, k, l)))}
   <div class="detail"><aside>
@@ -2353,7 +2326,6 @@ const ACTIONS = {
   vzhled(el, f) { localStorage.setItem(lookKey, JSON.stringify(Object.keys(LOOKS).filter((k) => !f.has(k)))); return 'Vzhled uložen.'; },
   vzhledvse() { localStorage.setItem(lookKey, JSON.stringify(Object.keys(LOOKS))); return 'Vše je v původní podobě.'; },
   vzhlednovy() { localStorage.removeItem(lookKey); return 'Nový vzhled je zapnutý.'; },
-  faze(el) { openPhase.name = openPhase.name === el.dataset.phase ? '' : el.dataset.phase; },
   async jsem(el) {
     await change((s) => { s.me = Number(el.dataset.user); });
     go('#/');
