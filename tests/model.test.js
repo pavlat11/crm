@@ -99,14 +99,19 @@ test('hledání prochází všechen text', () => {
 test('ukázková data jdou založit', () => {
   const s = M.emptyState();
   M.addSamples(s);
-  eq(s.cases.length, 60);
+  const count = s.cases.length;
+  eq(count > 60, true);
   for (const k of ['poptavka', 'zakazka', 'horrman', 'servis']) eq(M.search(s, k, {}).length > 5, true);
   for (const stav of ['zamerit', 'objednat', 'fap', 'planovat', 'montaz', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
   eq(['dodani', 'ozvat', 'servis', 'splatnost'].every((k) => M.watch(s).some((w) => w.kind === k)), true);
   for (const kat of Object.keys(M.CATEGORIES)) eq(M.search(s, '', { kat }).length > 3, true);
   for (const c of s.cases) for (const x of [c.receivedOn, ...Object.entries(c.steps).filter(([k]) => k !== 'termin').map(([, v]) => v)]) eq(x <= M.today(), true);
   M.addSamples(s); // podruhé nesmí narazit na obsazená čísla
-  eq(new Set(s.cases.map(M.numberOf)).size, 120);
+  eq([s.cases.length, new Set(s.cases.map(M.numberOf)).size], [2 * count, 2 * count]);
+  // Ukázka má příklad od každé novinky.
+  for (const x of Object.keys(M.COMPLAINT)) eq(M.allComplaints(s).some((y) => M.complaintState(y.x) === x), true, x);
+  for (const x of ['novy', 'plan', 'dil', 'vyreseno']) eq(s.cases.some((c) => c.section === 'servis' && M.serviceState(c) === x), true, x);
+  eq([s.cases.some((c) => c.claim), s.cases.some((c) => c.again), s.cases.some((c) => c.extra.some((e) => !e.done)), s.cases.some((c) => M.toStorno(c).length), M.offerStats(s).offersWon > 0, s.absences.length], [true, true, true, true, true, 4]);
 });
 
 test('kalendář: přesun a kolize', () => {
@@ -519,4 +524,46 @@ test('starší servisy přejdou na nové stavy', () => {
   M.upgrade(M.upgrade(s));
   eq([a, b, c, e].map(M.serviceState), ['novy', 'dil', 'vyreseno', 'vyreseno']);
   eq([a.steps, c.steps.dokonceno, M.toInvoice(c), M.toInvoice(e)], [{}, M.today(-4), true, false]);
+});
+
+test('reklamace u dodavatele', () => {
+  const s = M.emptyState();
+  const sup = s.suppliers[0].id;
+  const c = make(s, 'zakazka');
+  M.setStep(s, c, 'zamereno', M.today(-9));
+  c.items.push({ id: 900, category: 'vnitrni', subtype: '', name: 'Plisé', place: 'kuchyň', width: 900, height: 1400, qty: 1, note: '', supplier: sup, form: 0, params: {} });
+  c.purchases.push({ ...buy(s, sup, M.today(-8)), arrivedOn: M.today(-1), invoiceNo: '8009', invoiceOn: M.today(-1) });
+  M.syncPurchases(s, c);
+  eq(M.needsPlan(c), true);
+  // Poškozené před montáží: na výměnu se čeká.
+  throws(() => M.complain(s, c, { item: 900, supplier: sup, text: '' }), M.UserError);
+  const x = M.complain(s, c, { item: 900, supplier: sup, text: 'Zlomená lišta' });
+  eq([x.name, x.invoice, M.complaintState(x), M.needsPlan(c), M.onWay(s, c), ids(s, '', { stav: 'zbozi' })], ['Plisé', '8009', 'neodeslano', false, ['Plisé (reklamace)'], [c.id]]);
+  const m = M.mail(s, c, 'reklamace', null, x);
+  eq([m.body.includes('Zlomená lišta'), m.body.includes('8009'), m.body.includes('900'), /[{}]/.test(m.body)], [true, true, true, false]);
+  eq(M.watch(s).map((w) => w.kind), ['reklamace']);
+  M.setComplaint(s, c, x.id, 'odeslano');
+  eq(M.watch(s), []);
+  x.sentOn = M.today(-7);
+  eq(M.watch(s).map((w) => w.kind), ['reklamace']);
+  M.setComplaint(s, c, x.id, 'zamitnuto');
+  eq([M.complaintState(x), M.needsPlan(c)], ['zamitnuto', true]);
+  M.undoComplaint(s, c, x.id);
+  M.setComplaint(s, c, x.id, 'uznano', { how: 'kus', dueOn: M.today(3) });
+  eq([M.complaintState(x), x.how, M.needsPlan(c)], ['uznano', 'kus', false]);
+  M.setComplaint(s, c, x.id, 'vyreseno');
+  eq([M.complaintState(x), M.needsPlan(c), M.needsExchange(c, x)], ['vyreseno', true, false]);
+  // Po montáži se místo toho plánuje výměna u zákazníka.
+  M.setStep(s, c, 'montaz', M.today());
+  eq(M.needsExchange(c, x), true);
+  const n = M.createExchange(s, c.id, x.id);
+  eq([n.section, n.claim, n.origin, M.needsExchange(c, x)], ['servis', true, c.id, false]);
+  // Reklamace od zákazníka zná dodavatele a fakturu z původní zakázky a čeká na kus.
+  eq(M.sourceOf(s, n, n.items[0]), { supplier: sup, invoice: '8009' });
+  const y = M.complain(s, n, { item: n.items[0].id, supplier: sup, text: 'Znovu' });
+  eq([y.invoice, M.serviceState(n)], ['8009', 'dil']);
+  M.setComplaint(s, n, y.id, 'uznano', { how: 'dobropis' });
+  eq(M.serviceState(n), 'novy');
+  for (let i = 0; i < 3; i++) M.undoComplaint(s, n, y.id);
+  eq(n.complaints, []);
 });

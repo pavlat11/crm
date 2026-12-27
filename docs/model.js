@@ -53,7 +53,9 @@
   const kc = (n) => `${String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0')}\u00a0Kč`;
 
   /** Po kolika dnech se záznam připomene. */
-  const WATCH = { ozvat: 3, beznabidky: 7, nabidka: 14, objednat: 3, dodani: 21, termin: 3, fakturovat: 3, splatnost: 14 };
+  const WATCH = { ozvat: 3, beznabidky: 7, nabidka: 14, objednat: 3, dodani: 21, termin: 3, fakturovat: 3, splatnost: 14, reklamace: 7 };
+  /** Jak dodavatel uznanou reklamaci vyřeší: [název, co se potom odškrtne]. */
+  const REMEDY = { kus: ['Nový kus', 'Nový kus dorazil'], oprava: ['Oprava', 'Opravený kus dorazil'], dobropis: ['Dobropis', 'Dobropis přišel'] };
   const PAYS = { hotove: 'Hotově', prevodem: 'Převodem' };
   const AWAY = { dovolena: 'Dovolená', nemoc: 'Nemoc', jine: 'Volno' };
   const LOST = ['Cena', 'Termín', 'Vybral jinou firmu', 'Rozmyslel si to', 'Neozval se'];
@@ -74,10 +76,11 @@
     pravidelny: ['Nabídka pravidelného servisu', 'Blíží se pravidelný servis', 'Dobrý den,\n\nblíží se termín pravidelného servisu: {produkty}.\nMáme naplánovat návštěvu? Stačí odpovědět na tento e-mail a domluvíme den.\n\n{podpis}'],
     objednavka: ['Objednávka dodavateli', 'Objednávka, zakázka {cislo}', 'Dobrý den,\n\nobjednáváme u vás:\n\n{polozky}\n\nProsíme o potvrzení objednávky a termín dodání.\nNaše číslo zakázky: {cislo}\n\n{podpis}'],
     storno: ['Zrušení objednávky u dodavatele', 'Zrušení objednávky, zakázka {cislo}', 'Dobrý den,\n\nprosíme o zrušení naší objednávky k zakázce {cislo}:\n\n{polozky}\n\nProsíme o potvrzení, že je objednávka zrušená.\n\n{podpis}'],
+    reklamace: ['Reklamace u dodavatele', 'Reklamace zboží, zakázka {cislo}', 'Dobrý den,\n\nreklamujeme u vás toto zboží:\n\n{polozky}\n\nZávada: {vada}\nČíslo vaší faktury: {faktura_dodavatele}\nNaše číslo zakázky: {cislo}\n\nProsíme o vyjádření, jak budete reklamaci řešit a kdy.\n\n{podpis}'],
     volny: ['Vlastní text', '', 'Dobrý den,\n\n\n\n{podpis}'],
   };
   const MAIL_FIELDS = { produkty: 'produkty', cislo: 'číslo zakázky', zakaznik: 'jméno zákazníka', termin: 'den i čas', den: 'jen den', cas: 'jen čas', adresa: 'adresa', monteri: 'montéři',
-    cena: 'cena', faktura: 'číslo faktury', splatnost: 'splatnost', podpis: 'váš podpis', polozky: 'produkty s rozměry po řádcích', dodavatel: 'název dodavatele' };
+    cena: 'cena', faktura: 'číslo faktury', splatnost: 'splatnost', podpis: 'váš podpis', polozky: 'produkty s rozměry po řádcích', dodavatel: 'název dodavatele', vada: 'popis závady', faktura_dodavatele: 'číslo faktury od dodavatele' };
 
   /* Co se má u výrobku zaměřit. Řádek je jeden údaj, hvězdička = povinný, za dvojtečkou výběr, „(mm)“ = číslo. Šířka a výška jsou povinné vždy. */
   const FORMS = [
@@ -118,7 +121,7 @@
   }
 
   /** plannedKind = co se v termínu dělá, extra = další a minulé návštěvy, again = nedokončeno a čeká na nový termín. */
-  const NEW_FIELDS = { plannedKind: '', extra: [], again: null, pay: '', cancelReason: '', cancelledOn: '', origin: 0, claim: false, part: null };
+  const NEW_FIELDS = { plannedKind: '', extra: [], again: null, pay: '', cancelReason: '', cancelledOn: '', origin: 0, claim: false, part: null, complaints: [] };
   /** Servis nemá zaměření, fakturaci ani placení jako kroky. Co bylo rozdělané, se přenese do nových stavů. */
   function simplifyService(c) {
     const { zamereno, fap, fav, zaplaceno, montaz } = c.steps;
@@ -415,8 +418,9 @@
     syncPurchases(s, c);
   }
   /** Objednané zboží, které ještě není na skladě: jména dodavatelů, bez dodavatele obecně. */
-  const waitsPart = (c) => !c.steps.montaz && Boolean(c.part || c.purchases.some((p) => p.orderedOn && !p.arrivedOn) || (!c.purchases.length && c.steps.objednano && !c.steps.dorazilo));
-  const onWay = (s, c) => (c.section === 'servis' ? (waitsPart(c) ? ['náhradní díl'] : []) : c.purchases.length ? c.purchases.filter((p) => !p.arrivedOn).map((p) => s.suppliers.find((x) => x.id === p.supplier).name)
+  const waitsPart = (c) => !c.steps.montaz && Boolean(c.part || c.complaints.some(blocks) || c.purchases.some((p) => p.orderedOn && !p.arrivedOn) || (!c.purchases.length && c.steps.objednano && !c.steps.dorazilo));
+  const onWay = (s, c) => (c.section === 'servis' ? (waitsPart(c) ? ['náhradní díl'] : []) : c.steps.montaz ? [] : [...goodsOnWay(s, c), ...c.complaints.filter(blocks).map((x) => `${x.name} (reklamace)`)]);
+  const goodsOnWay = (s, c) => (c.purchases.length ? c.purchases.filter((p) => !p.arrivedOn).map((p) => s.suppliers.find((x) => x.id === p.supplier).name)
     : c.steps.objednano && !c.steps.dorazilo && !c.steps.fap ? ['objednané zboží'] : []);
   /** Servis potřebuje díl. Dnešní nebo zmeškaná návštěva zůstane v historii, budoucí termín platí dál. */
   function needPart(s, c, note, supplier) {
@@ -439,7 +443,74 @@
     log(s, c, 'Díl není potřeba');
   }
   const serviceState = (c) => (c.steps.montaz ? 'vyreseno' : c.plannedOn ? 'plan' : waitsPart(c) ? 'dil' : 'novy');
-  const goodsReady = (c) => (c.purchases.length ? c.purchases.every((p) => p.arrivedOn) : Boolean(c.steps.dorazilo || c.steps.fap));
+  const goodsReady = (c) => !c.complaints.some(blocks) && (c.purchases.length ? c.purchases.every((p) => p.arrivedOn) : Boolean(c.steps.dorazilo || c.steps.fap));
+
+  /* ---------- Reklamace u dodavatele ---------- */
+
+  /** Stav: neodeslano, odeslano, uznano, zamitnuto, vyreseno. */
+  const complaintState = (x) => (x.solvedOn ? 'vyreseno' : x.verdict || (x.sentOn ? 'odeslano' : 'neodeslano'));
+  const COMPLAINT = { neodeslano: ['Neodesláno', 'part'], odeslano: ['Odesláno', 'run'], uznano: ['Uznáno', 'plan'], zamitnuto: ['Zamítnuto', 'warn'], vyreseno: ['Vyřešeno', 'done'] };
+  /** Reklamovaný kus na montáži chybí, dokud ho dodavatel nevymění, neopraví, nebo reklamaci neodmítne. */
+  function blocks(x) { return !x.solvedOn && x.verdict !== 'zamitnuto' && x.how !== 'dobropis'; }
+  /** Od koho produkt je a na které faktuře. Reklamace od zákazníka to zná jen z původní zakázky. */
+  function sourceOf(s, c, item) {
+    const from = (owner, i) => {
+      const p = i?.supplier && owner.purchases.find((x) => x.supplier === i.supplier && itemsOf(owner, x).includes(i));
+      return p ? { supplier: i.supplier, invoice: p.invoiceNo } : null;
+    };
+    const origin = c.origin && s.cases.find((x) => x.id === c.origin && !x.deleted);
+    const same = origin && (origin.items.find((i) => i.id === item?.from) ?? origin.items.find((i) => i.name === item?.name && i.place === item?.place && i.width === item?.width));
+    return from(c, item) ?? (same ? from(origin, same) : null) ?? { supplier: item?.supplier || 0, invoice: '' };
+  }
+  function complain(s, c, { item, supplier, name, text }) {
+    const it = c.items.find((i) => i.id === item);
+    if (!supplier) throw new UserError('Vyberte dodavatele.');
+    if (!text) throw new UserError('Napište, co je s výrobkem špatně.');
+    const src = sourceOf(s, c, it);
+    const own = src.supplier === supplier ? src.invoice : c.purchases.find((p) => p.supplier === supplier)?.invoiceNo ?? '';
+    const x = { id: newId(s), item: it?.id ?? 0, name: it ? it.name || CATEGORIES[it.category] : name || 'Zboží', supplier, invoice: own, text, createdOn: today(), sentOn: '', verdict: '', decidedOn: '', how: '', dueOn: '', solvedOn: '', exchange: 0 };
+    c.complaints.push(x);
+    log(s, c, `Reklamace u dodavatele ${s.suppliers.find((y) => y.id === supplier).name}: ${x.name}, ${text}`);
+    return x;
+  }
+  const findComplaint = (c, id) => { const x = c.complaints.find((y) => y.id === id); if (!x) throw new UserError('Reklamace už neexistuje.'); return x; };
+  /** Posune reklamaci: odeslano, uznano (how, dueOn), zamitnuto, vyreseno. */
+  function setComplaint(s, c, id, to, { how = '', dueOn = '' } = {}) {
+    const x = findComplaint(c, id);
+    if (to !== 'odeslano') x.sentOn ||= today();
+    if (to === 'odeslano') x.sentOn = today();
+    else if (to === 'vyreseno') {
+      if (!x.verdict) Object.assign(x, { verdict: 'uznano', decidedOn: today(), how: 'kus' }); // kus přišel bez vyjádření
+      x.solvedOn = today();
+    }
+    else Object.assign(x, { verdict: to, decidedOn: today(), how: to === 'uznano' ? how || 'kus' : '', dueOn: to === 'uznano' ? dueOn : '' });
+    delete c.snooze.reklamace;
+    log(s, c, `Reklamace ${x.name}: ${COMPLAINT[to][0].toLowerCase()}${to === 'uznano' ? `, ${REMEDY[x.how][0].toLowerCase()}` : ''}`);
+  }
+  function undoComplaint(s, c, id) {
+    const x = findComplaint(c, id);
+    const was = complaintState(x);
+    if (x.solvedOn) Object.assign(x, { solvedOn: '', exchange: 0 });
+    else if (x.verdict) Object.assign(x, { verdict: '', decidedOn: '', how: '', dueOn: '' });
+    else if (x.sentOn) x.sentOn = '';
+    else {
+      c.complaints = c.complaints.filter((y) => y !== x);
+      log(s, c, `Zrušena reklamace u dodavatele: ${x.name}`);
+      return;
+    }
+    log(s, c, `Reklamace ${x.name}: vráceno zpět (${COMPLAINT[was][0].toLowerCase()})`);
+  }
+  /** Kus je zpátky a zákazník má namontovaný ten vadný: zbývá výměna. */
+  const needsExchange = (c, x) => Boolean(x.solvedOn && x.verdict === 'uznano' && x.how !== 'dobropis' && c.steps.montaz && !x.exchange && !c.cancelled);
+  /** Výměna u zákazníka jako záruční servis. Otevřená reklamace od zákazníka se použije znovu. */
+  function createExchange(s, id, complaint) {
+    const c = find(s, id);
+    const x = findComplaint(c, complaint);
+    const next = s.cases.find((y) => y.claim && y.origin === c.id && !y.deleted && !y.cancelled && !y.steps.montaz) ?? createClaim(s, id, `výměna: ${x.name}`, true);
+    x.exchange = next.id;
+    return next;
+  }
+  const allComplaints = (s) => s.cases.filter((c) => !c.deleted).flatMap((c) => c.complaints.map((x) => ({ c, x })));
 
   /** U zrušené zakázky: komu je potřeba zrušit i objednávku. */
   const toStorno = (c) => (c.cancelled ? c.purchases.filter((p) => p.orderedOn && !p.arrivedOn && !p.stornoOn) : []);
@@ -714,7 +785,7 @@
       category: c.category, subtype: c.category === 'vrata' ? 'servis' : '', customer: c.customer, contact: c.contact, phone: c.phone, email: c.email, address: c.address,
       description: `Reklamace k ${numberOf(c)}${text ? `: ${text}` : ''}`, receivedOn: today(), free, claim: true, origin: c.id,
     });
-    next.items = c.items.map((i) => ({ ...i, id: newId(s), supplier: 0 }));
+    next.items = c.items.map((i) => ({ ...i, id: newId(s), supplier: 0, from: i.id }));
     log(s, c, `Založena reklamace ${numberOf(next)}`);
     return next;
   }
@@ -742,6 +813,15 @@
     for (const c of s.cases) {
       if (c.deleted) continue;
       const add = (kind, since, text) => { if (!(c.snooze[kind] > now)) out.push({ kind, c, since, text }); };
+      for (const x of c.complaints) {
+        const state = complaintState(x);
+        const who = s.suppliers.find((y) => y.id === x.supplier)?.name;
+        if (state === 'neodeslano') add('reklamace', x.createdOn, `Reklamace u ${who} není odeslaná`);
+        else if (state === 'odeslano' && passed(x.sentOn, days.reklamace)) add('reklamace', x.sentOn, `${who} neodpověděl na reklamaci`);
+        else if (state === 'zamitnuto' && passed(x.decidedOn, days.reklamace)) add('reklamace', x.decidedOn, `${who} zamítl reklamaci, uzavřít nebo řešit dál`);
+        else if (state === 'uznano' && (x.dueOn || addDays(x.decidedOn, days.dodani)) < now) add('reklamace', x.decidedOn, `Uznaná reklamace, ${who} zatím nedodal`);
+        else if (needsExchange(c, x)) add('reklamace', x.solvedOn, 'Kus z reklamace dorazil, naplánovat výměnu');
+      }
       if (c.cancelled) {
         if (toStorno(c).length) add('storno', c.cancelledOn || now, 'Zrušená zakázka, objednávka u dodavatele ještě platí');
         continue;
@@ -818,14 +898,15 @@
   const itemLines = (items) => items.map((i, n) => [`${n + 1}. ${[i.name || CATEGORIES[i.category], dims(i), `${i.qty} ks`].filter(Boolean).join(', ')}`,
     ...Object.entries(i.params).map(([k, v]) => `   ${k}: ${v}`), i.place && `   Umístění: ${i.place}`, i.note && `   Poznámka: ${i.note.replace(/\s*\n\s*/g, ' ')}`].filter(Boolean).join('\n')).join('\n');
   const mailText = (s, key) => { const own = s.settings.mails[key]; return { subject: own?.subject ?? MAILS[key][1], body: own?.body ?? MAILS[key][2] }; };
-  function mail(s, c, key, purchase = null) {
+  function mail(s, c, key, purchase = null, complaint = null) {
     const day = c.plannedOn && `${at(c.plannedOn).toLocaleDateString('cs-CZ', { weekday: 'long' })} ${d(c.plannedOn)}`;
     // {zbyva} už není v nabídce, ale může zůstat ve vlastní šabloně: její řádek se vynechá.
     const v = {
       produkty: goods(c) || CATEGORIES[c.category].toLowerCase(), cislo: numberOf(c), zakaznik: c.customer, den: d(c.plannedOn), cas: c.plannedTime,
       termin: day && day + (c.plannedTime ? ` v ${c.plannedTime}` : ''), adresa: c.address, monteri: c.users.map((id) => s.users.find((u) => u.id === id)?.name).filter(Boolean).join(', '),
       cena: c.price === null ? '' : kc(c.price), zbyva: '', faktura: c.invoiceNo, splatnost: d(invoiceDue(s, c)), podpis: s.settings.signature,
-      polozky: itemLines(purchase ? itemsOf(c, purchase) : c.items), dodavatel: purchase ? s.suppliers.find((x) => x.id === purchase.supplier)?.name ?? '' : '',
+      vada: complaint?.text ?? '', faktura_dodavatele: complaint?.invoice ?? '',
+      polozky: complaint ? itemLines(c.items.filter((i) => i.id === complaint.item)) || `1. ${complaint.name}` : itemLines(purchase ? itemsOf(c, purchase) : c.items), dodavatel: purchase ? s.suppliers.find((x) => x.id === purchase.supplier)?.name ?? '' : '',
     };
     const fill = (t) => t.replace(/\{(\w+)\}/g, (all, k) => v[k] ?? all);
     const t = mailText(s, key);
@@ -871,7 +952,7 @@
       zamerit: ['K zaměření', (c) => larger(c) && open(c) && !c.steps.zamereno && !c.steps.objednano && !c.steps.fap && !c.steps.montaz],
       objednat: ['Čeká na objednání', (c) => job(c) && open(c) && toOrder(c)],
       fap: ['Čeká na fakturu dodavatele', (c) => job(c) && open(c) && (c.section === 'servis' ? c.purchases.some((p) => p.orderedOn && !invoiced(p)) : c.steps.objednano && !c.steps.fap)],
-      zbozi: ['Čeká na zboží', (c) => job(c) && open(c) && !c.steps.montaz && (c.purchases.length ? c.purchases.some((p) => p.orderedOn && !p.arrivedOn) : c.steps.objednano && !goodsReady(c))],
+      zbozi: ['Čeká na zboží', (c) => job(c) && open(c) && !c.steps.montaz && (c.complaints.some(blocks) || (c.purchases.length ? c.purchases.some((p) => p.orderedOn && !p.arrivedOn) : c.steps.objednano && !goodsReady(c)))],
       planovat: ['Domluvit termín', (c) => job(c) && open(c) && needsPlan(c) && (c.again || nextKind(c) !== 'zamereni')],
       montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
       fakturovat: ['K fakturaci', (c) => !c.cancelled && (toInvoice(c) || (larger(c) && !c.free && c.steps.montaz && !c.steps.fav && !c.steps.zaplaceno))],
@@ -894,6 +975,7 @@
       ...c.users.map((id) => ['Montér', user(id)]),
       ...c.items.flatMap((i) => [['Produkt', [i.name, i.place].filter(Boolean).join(', ')], ['Kategorie', kind(i)],
         ['Rozměr', i.width || i.height ? `${i.width ?? '?'} × ${i.height ?? '?'}` : ''], ['Poznámka k produktu', i.note], ['Zaměření', Object.entries(i.params ?? {}).map((x) => x.join(': ')).join(', ')]]),
+      ...c.complaints.map((x) => ['Reklamace u dodavatele', [sup(x.supplier), x.name, x.text].join(', ')]),
       ...c.purchases.flatMap((p) => [['Dodavatel', sup(p.supplier)], ['Faktura dodavatele', p.invoiceNo], ['Poznámka k objednávce', p.note]]),
       ...c.events.filter((e) => e.kind === 'poznamka').map((e) => ['Poznámka', e.text]),
     ].filter(([, t]) => t);
@@ -997,6 +1079,7 @@
       if (sup && supplier(sup)) c.purchases.push({ id: newId(s), supplier: supplier(sup), orderedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
       if (width && done) for (const it of c.items) sampleMeasure(s, it);
       if (i % 4 === 1) { log(s, c, ['Volat předem.', 'Doma až po 15. hodině.', 'Klíče u sousedů.'][i % 3], 'poznamka'); stamp(age); }
+      if (viaInquiry && section !== 'servis' && i % 3) { setStep(s, c, 'nabidka', today(-Math.max(0, age - 1))); stamp(Math.max(0, age - 1)); }
       if (viaInquiry) { convert(s, c.id, section); stamp(Math.max(0, age - 1)); }
       if (section !== 'poptavka' && i % 5) c.price = price * count;
 
@@ -1053,6 +1136,7 @@
     const big = fresh.find((c) => c.steps.termin && !c.steps.montaz && c.plannedOn > today());
     if (big) planVisit(s, big, 'novy', { date: workday(big.plannedOn), time: '08:00', hours: 4 });
     if (crew.length > 4) s.absences.push({ id: newId(s), user: crew[4], kind: 'dovolena', from: today(5), to: today(9) });
+    if (crew.length > 4) s.absences.push({ id: newId(s), user: crew[3], kind: 'nemoc', from: today(), to: today(2) });
     // Od každého hlídání jeden příklad do přehledu.
     const late = fresh.find((c) => c.steps.objednano && !c.steps.fap && c.purchases.length);
     if (late) late.purchases[0].dueOn = today(-2);
@@ -1060,14 +1144,45 @@
     if (unpaid) unpaid.invoiceDue = today(-3);
     // Starší hotová vrata mají roční servis, dvěma se blíží.
     fresh.filter((c) => c.category === 'vrata' && c.steps.dokonceno).forEach((c, i) => Object.assign(c, { serviceEvery: 12, serviceOn: [today(-4), today(12)][i] ?? '' }));
-    for (const [section, goods, age, why] of [['poptavka', G[4], 1, 'Vybral jinou firmu'], ['zakazka', G[1], 1, 'Rozmyslel si to']]) {
-      const c = add(section, goods, age, 1);
+    for (const [section, goods, age, why] of [['poptavka', G[4], 12, 'Vybral jinou firmu'], ['poptavka', G[2], 20, 'Cena: dostal levnější nabídku'], ['poptavka', G[6], 26, 'Cena'], ['poptavka', G[0], 9, 'Termín: chtěl to do týdne'], ['zakazka', G[1], 5, 'Rozmyslel si to'], ['zakazka', G[4], 8, 'Rozmyslel si to']]) {
+      const c = add(section, goods, age, section === 'poptavka' ? 3 : age === 8 ? 2 : 1);
       setCancelled(s, c, true, why);
     }
+    // Reklamace: od zákazníka i u dodavatele, každá v jiném stavu.
+    const ago = (c, days) => { c.events[0].at = `${today(-days)} 09:10`; };
+    const finished = fresh.filter((c) => c.section !== 'servis' && c.steps.montaz && !c.cancelled && c.purchases.length && c.items.length);
+    const against = (c, days, text, path = [], extra = {}) => {
+      const it = c.items[0];
+      const x = complain(s, c, { item: it.id, supplier: sourceOf(s, c, it).supplier || s.suppliers[0].id, text });
+      ago(c, days);
+      for (const [to, data] of path) { setComplaint(s, c, x.id, to, data); ago(c, Math.max(0, days - 3)); }
+      return Object.assign(x, { createdOn: today(-days), sentOn: path.length ? today(-days) : '', decidedOn: x.verdict ? today(3 - days) : '', solvedOn: x.solvedOn ? today(-1) : '' }, extra);
+    };
+    const claims = finished.slice(0, 2).map((c, i) => { const n = createClaim(s, c.id, ['spodní lišta je zkřivená', 'motor se zastavuje v půlce'][i], true); n.receivedOn = today(-[9, 4][i]); return n; });
+    if (claims[1]) {
+      against(claims[0], 9, 'Spodní lišta je z výroby zkřivená.', [['odeslano']]);
+      against(claims[1], 4, 'Motor se po zahřátí vypíná.', [['odeslano'], ['uznano', { how: 'kus', dueOn: today(6) }]]);
+    }
+    const [, , exchanged, credit, refused] = finished;
+    if (refused) {
+      against(exchanged, 12, 'Prasklá krajní lamela.', [['odeslano'], ['uznano', { how: 'kus' }], ['vyreseno']]);
+      against(credit, 20, 'Jiný odstín, než byl objednaný.', [['odeslano'], ['uznano', { how: 'dobropis' }], ['vyreseno']]);
+      against(refused, 6, 'Odřený lak na boku.', [['odeslano'], ['zamitnuto']]);
+    }
+    // Poškozené ještě před montáží, reklamace čeká na odeslání.
+    const broken = fresh.find((c) => c.section !== 'servis' && c.steps.dorazilo && !c.steps.montaz && !c.plannedOn && c.items.length);
+    if (broken) against(broken, 0, 'Přišlo s promáčklým obalem a ohnutým profilem.');
+    // Nedokončená montáž čeká na další termín a servis má víc dní.
+    const half = add('zakazka', G[2], 16, 3);
+    setStep(s, half, 'dorazilo', today(-3));
+    schedule(s, half, { date: today(-1), time: '08:00', hours: 4 }, true);
+    unfinished(s, half, 0, 'chybí jedna krycí lišta');
+    const repair = fresh.find((c) => c.section === 'servis' && !c.steps.montaz && c.plannedOn > today());
+    if (repair) planVisit(s, repair, 'novy', { date: workday(repair.plannedOn), time: '13:00' });
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,
