@@ -532,16 +532,17 @@ function popup(html, id) {
   box.addEventListener('close', () => box.remove());
   box.showModal();
 }
-/** Kdo je poblíž: k naplánované cestě se jde přidat, čekající vzít rovnou s sebou. */
+/** Kdo je poblíž, sbalené do jednoho řádku: k naplánované cestě se jde přidat, čekající vzít rovnou s sebou. */
 function nearbyBox(c) {
-  const list = CRM.nearby(S, c);
+  const found = CRM.nearby(S, c);
   const line = ({ c: x, same }) => h`<b>${x.customer}</b><small>${[KINDS[CRM.kindOf(x)].toLowerCase(), same ? '' : town(x), goods(x)].filter(Boolean).join(', ')}</small>`;
-  const set = list.filter(({ c: x }) => x.plannedOn).slice(0, 5);
-  const wait = list.filter(({ c: x }) => !x.plannedOn).slice(0, 6);
+  const set = found.filter(({ c: x }) => x.plannedOn).slice(0, 5);
+  const wait = found.filter(({ c: x }) => !x.plannedOn).slice(0, 6);
+  const list = [...set, ...wait];
   if (!list.length) return '';
-  return h`<fieldset class="near"><legend>${icon('mapa')}${list.some((x) => x.same) ? `Také ${town(c)}` : 'V okolí'}${list.some((x) => x.same) && list.some((x) => !x.same) ? ' a okolí' : ''}</legend>
+  return h`<details class="near nearby"><summary>${icon('mapa')}${list.some((x) => x.same) ? `Také ${town(c)}` : 'V okolí'}${list.some((x) => x.same) && list.some((x) => !x.same) ? ' a okolí' : ''}<small>${list.length}</small></summary>
     ${set.map((x) => h`<div class="nrow"><span>${line(x)}<small class="on">${dayName(x.c.plannedOn)} ${x.c.plannedTime} ${people(x.c).map(badge)}</small></span><button type="button" class="btn small" data-join="${x.c.id}">Jet ve stejný den</button></div>`)}
-    ${wait.map((x) => h`<label class="nrow"><input type="checkbox" name="also" value="${x.c.id}"><span>${line(x)}<small class="on">Čeká na termín, vzít s sebou</small></span></label>`)}</fieldset>`;
+    ${wait.map((x) => h`<label class="nrow"><input type="checkbox" name="also" value="${x.c.id}"><span>${line(x)}<small class="on">Čeká na termín, vzít s sebou</small></span></label>`)}</details>`;
 }
 /** Práce montéra v daný den, bez právě plánované návštěvy. */
 const dayJobs = (user, day, id, visit = 0) => CRM.allVisits(S).filter((x) => x.plannedOn === day && x.users.includes(user) && !(x.id === id && (x.visit || 0) === visit)).sort(byTime);
