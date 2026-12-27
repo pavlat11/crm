@@ -102,7 +102,7 @@ test('ukázková data jdou založit', () => {
   M.addSamples(s);
   eq(s.cases.length, 59);
   for (const k of ['poptavka', 'zakazka', 'horrman', 'servis']) eq(M.search(s, k, {}).length > 5, true);
-  for (const stav of ['objednat', 'fap', 'planovat', 'montaz', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
+  for (const stav of ['zamerit', 'objednat', 'fap', 'planovat', 'montaz', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
   eq(['dodani', 'ozvat', 'servis', 'splatnost'].every((k) => M.watch(s).some((w) => w.kind === k)), true);
   for (const kat of Object.keys(M.CATEGORIES)) eq(M.search(s, '', { kat }).length > 3, true);
   for (const c of s.cases) for (const x of [c.receivedOn, ...Object.entries(c.steps).filter(([k]) => k !== 'termin').map(([, v]) => v)]) eq(x <= M.today(), true);
@@ -214,6 +214,8 @@ test('dva dodavatelé na jedné zakázce', () => {
   eq(c.purchases.map((p) => p.supplier), [x, y]);
   const m = M.mail(s, c, 'objednavka', c.purchases[1]);
   eq([m.body.includes('1. Plisé, 900 × 1400 mm (š × v), 2 ks\n   Barva: bílá\n   Umístění: kuchyň'), m.body.includes('Vrata'), m.body.includes(c.customer)], [true, false, false]);
+  eq([ids(s, '', { stav: 'zamerit' }), ids(s, '', { stav: 'objednat' })], [[c.id], []]);
+  M.setStep(s, c, 'zamereno', M.today());
   c.purchases[0].orderedOn = M.today();
   M.syncPurchases(s, c);
   eq([c.steps.objednano, ids(s, '', { stav: 'objednat' })], [undefined, [c.id]]);

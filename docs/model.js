@@ -271,6 +271,8 @@
   }
   const itemsOf = (c, p) => c.items.filter((i) => i.supplier === p.supplier);
   const pending = (p) => !p.orderedOn && !p.invoiceNo && !p.arrivedOn;
+  /** Zaměřená zakázka, na které ještě zbývá něco objednat. */
+  const toOrder = (c) => Boolean(c.steps.zamereno) && !c.steps.fap && !c.steps.montaz && !c.steps.dokonceno && (!c.steps.objednano || c.purchases.some(pending) || c.items.some((i) => !i.supplier && c.purchases.length));
 
   /** Jedna faktura dodavatele k objednávkám z více zakázek najednou. */
   function invoiceMany(s, supplier, invoiceNo, invoiceOn, ids, arrived) {
@@ -485,7 +487,8 @@
     }
     const all = {
       aktivni: ['Rozpracované', open],
-      objednat: ['Čeká na objednání', (c) => job(c) && open(c) && (!c.steps.objednano || (!c.steps.fap && !c.steps.montaz && c.purchases.some(pending)))],
+zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.steps.objednano && !c.steps.fap && !c.steps.montaz],
+      objednat: ['Čeká na objednání', (c) => job(c) && open(c) && toOrder(c)],
       fap: ['Čeká na fakturu dodavatele', (c) => job(c) && open(c) && c.steps.objednano && !c.steps.fap],
       planovat: ['Domluvit montáž', (c) => install(c) && c.steps.fap && !c.steps.termin],
       montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
@@ -667,7 +670,7 @@
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, invoiceMany, needsPlan, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, needsPlan, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, METHODS, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, syncPurchases, addPayment, paid, status, filters, search, texts, wordsOf, addSamples,
