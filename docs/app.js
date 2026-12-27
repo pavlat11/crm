@@ -302,6 +302,7 @@ function table(cases, head, words = [], closed = false) {
 function board(section, cases) {
   return h`<div class="board">${Object.entries(statesOf(section)).map(([k, label]) => {
     const list = cases.filter((c) => CRM.stage(c) === k);
+    if (k === 'znovu' && !list.length) return ''; // jen když se někam musí znovu
     return h`<section class="lane" data-lane="${k}"><h2>${label} <small>${list.length || ''}</small></h2><div>${k === 'zaplaceno' || k === 'vyreseno' ? h`<p class="hint">Přetažením sem ${k === 'zaplaceno' ? 'zakázku označíte jako zaplacenou' : 'servis uzavřete'}. Hotové najdete ve <a href="${href('vyrizene', { sekce: section })}">Vyřízených</a>.</p>` : ''}${list.slice(0, 40).map((c) => h`<a class="ticket" href="#/z/${c.id}" draggable="true" data-id="${c.id}">
       <span class="t1"><b>${c.customer}</b><small>${CRM.numberOf(c)}</small></span><span class="t2">${icon(c.category)}<span>${goods(c) || c.description || catLabel(c)}</span></span>
       <span class="t3"><small>${[town(c), c.plannedOn && d(c.plannedOn)].filter(Boolean).join(' · ')}</small><span>${people(c).map(badge)}</span></span>${CRM.status(c)[1] === 'part' ? pill(c) : ''}</a>`)}</div></section>`;
@@ -378,7 +379,7 @@ function calEvent(c, from) {
   const done = CRM.planDone(c);
   const bad = troubles(c, from); // v řádku montéra jen jeho volno
   return h`<a class="ev k-${kind} ${done ? 'done' : ''} ${CRM.clashes(S, c).length ? 'clash' : ''} ${bad.length ? 'trouble' : ''}" href="#/z/${c.id}" data-plan="${c.id}" data-visit="${c.visit || ''}" ${dragBits(c, from)} title="${KINDS[kind]}: ${c.customer}, ${goods(c) || c.description}${c.unfinished ? ', nedokončeno' : ''}${bad.map((t) => `. ${t}`).join('')}">
-    <span><b>${c.plannedTime || KINDS[kind]}</b>${c.plannedTime ? h`<small>${KINDS[kind]}</small>` : ''}</span><strong>${c.customer}</strong><span class="evcrew">${people(c).map(badge)}</span><small class="where">${[town(c), goods(c)].filter(Boolean).join(', ')}</small>${bad.length ? h`<small class="evbad">${CRM.awayCrew(S, c).some(([u]) => !from || u.id === from) ? 'Má volno' : 'Chybí zboží'}</small>` : ''}</a>`;
+    <span><b>${c.plannedTime || KINDS[kind]}</b>${c.plannedTime ? h`<small>${KINDS[kind]}</small>` : ''}</span><strong>${c.customer}</strong><span class="evcrew">${people(c).map(badge)}</span><small class="where">${[town(c), goods(c)].filter(Boolean).join(', ')}</small>${c.unfinished ? h`<small class="evbad">Nedokončeno</small>` : bad.length ? h`<small class="evbad">${CRM.awayCrew(S, c).some(([u]) => !from || u.id === from) ? 'Má volno' : 'Chybí zboží'}</small>` : ''}</a>`;
 }
 const CAL_VIEWS = { den: 'Den', tyden: 'Týden', dva: '14 dní', mesic: 'Měsíc' };
 const calKey = 'crm-kalendar';
@@ -422,7 +423,7 @@ function timeline(day, columns) {
   const event = (u) => ({ c, from, to, lane, lanes }) => {
     const bad = troubles(c);
     return h`<a class="ev te k-${CRM.kindOf(c)} ${CRM.planDone(c) ? 'done' : ''} ${CRM.clashes(S, c).length ? 'clash' : ''} ${to - from < 45 ? 'low' : ''}" style="top:${y(from)};height:${(to - from) / 60 * HOUR - 2}px;left:${lane / lanes * 100}%;width:${100 / lanes}%" href="#/z/${c.id}" data-plan="${c.id}" data-visit="${c.visit || ''}" ${dragBits(c, u?.id ?? 0)}
-      title="${clock(from)} až ${clock(to)}, ${KINDS[CRM.kindOf(c)]}: ${c.customer}, ${c.address}${bad.map((t) => `. ${t}`).join('')}"><span><b>${clock(from)}–${clock(to % 1440)}</b><small>${KINDS[CRM.kindOf(c)]}</small></span><strong>${c.customer}</strong><small class="where">${wide ? c.address : town(c)}</small>${bad.length ? h`<small class="evbad">${bad[0]}</small>` : ''}</a>`;
+      title="${clock(from)} až ${clock(to)}, ${KINDS[CRM.kindOf(c)]}: ${c.customer}, ${c.address}${bad.map((t) => `. ${t}`).join('')}"><span><b>${clock(from)}–${clock(to % 1440)}</b><small>${KINDS[CRM.kindOf(c)]}</small></span><strong>${c.customer}</strong><small class="where">${wide ? c.address : town(c)}</small>${c.unfinished ? h`<small class="evbad">Nedokončeno</small>` : bad.length ? h`<small class="evbad">${bad[0]}</small>` : ''}</a>`;
   };
   const column = ([u, list]) => {
     // Souběžné práce vedle sebe, mezi nimi je vidět volno.
@@ -939,7 +940,7 @@ function claimRow(c, tagged = false) {
   const state = CRM.serviceState(c);
   return claimCard(CRM.claimPath(S, c), h`${tagged ? sideTag('zakaznik') : ''}<b>${c.customer}</b> <a class="cp-job" href="#/z/${c.id}">${CRM.numberOf(c)}</a><p class="text">${c.note || CRM.goods(c)}</p><small>${[c.note && CRM.goods(c), c.address].filter(Boolean).join(', ')}</small>`,
     c.cancelled || state === 'vyreseno' ? h`<a class="btn small" href="#/z/${c.id}">Otevřít</a>`
-      : h`${state === 'novy' ? h`<button class="btn small primary" data-plan="${c.id}">Naplánovat</button>` : state === 'plan' ? h`<button class="btn small primary" data-solve="${c.id}">Vyřešeno</button>`
+      : h`${['novy', 'znovu'].includes(state) ? h`<button class="btn small primary" data-plan="${c.id}">Naplánovat</button>` : state === 'plan' ? h`<button class="btn small primary" data-solve="${c.id}">Vyřešeno</button>`
         : CRM.toOrder(c) ? h`<button class="btn small primary" data-orders="${c.id}">Objednat díl</button>` : h`<button class="btn small primary" data-delivery="${c.id}">Díl dorazil</button>`}<a class="btn small" href="#/z/${c.id}">Otevřít</a>`);
 }
 /** Vadný výrobek od dodavatele. purchase předvybere dodavatele, u kterého člověk klikl. */
@@ -996,7 +997,7 @@ function openVerdict(id, complaint) {
 const CLAIM_STATES = {
   otevrene: ['Otevřené', '', (r) => !r.path.over], pozde: ['Čeká moc dlouho', '', (r) => !r.path.over && r.path.late],
   neodeslano: ['Neodeslané', 'dodavatel'], odeslano: ['Čeká na vyjádření', 'dodavatel'], uznano: ['Uznané, čeká na vyřízení', 'dodavatel'], zamitnuto: ['Zamítnuté, neuzavřené', 'dodavatel'], vymena: ['Čeká na výměnu u zákazníka', 'dodavatel'],
-  novy: ['Naplánovat termín', 'zakaznik'], dil: ['Čeká na díl', 'zakaznik'], plan: ['Naplánovaná oprava', 'zakaznik'],
+  novy: ['Naplánovat termín', 'zakaznik'], znovu: ['Přijet znovu', 'zakaznik'], dil: ['Čeká na díl', 'zakaznik'], plan: ['Naplánovaná oprava', 'zakaznik'],
   vyresene: ['Vyřešené', '', (r) => r.path.over],
 };
 const CLAIM_SIDES = { dodavatel: ['U dodavatele', 'U dodavatelů'], zakaznik: ['Od zákazníka', 'Od zákazníků'] };
@@ -1527,7 +1528,7 @@ function serviceFlow(c) {
   const waits = CRM.waitsPart(c);
   const cell = (k, tone, small, attrs) => h`<li class="${tone}"><button ${attrs || raw('disabled')} ${c.cancelled ? 'disabled' : ''}><b>${tone === 'on' ? icon('check') : ''}${CRM.SERVICE[k]}</b><small>${small}</small></button></li>`;
   return h`${cell('novy', now === 'novy' ? 'next' : 'on', d(c.receivedOn))}
-    ${cell('plan', now === 'plan' ? 'next' : c.extra.length ? 'on' : '', c.plannedOn ? d(c.plannedOn) : now === 'novy' ? 'Vybrat termín' : '', now === 'vyreseno' ? '' : h`data-plan="${c.id}"`)}
+    ${cell('plan', now === 'plan' ? 'next' : now === 'znovu' ? 'part' : now === 'vyreseno' && (c.plannedOn || c.extra.length) ? 'on' : '', c.plannedOn ? d(c.plannedOn) : now === 'znovu' ? 'Domluvit nový termín' : now === 'novy' ? 'Vybrat termín' : '', now === 'vyreseno' ? '' : h`data-plan="${c.id}"`)}
     ${waits ? cell('dil', 'part', CRM.toOrder(c) ? 'Ještě neobjednáno' : c.complaints.some(CRM.blocks) ? 'Reklamace' : 'Objednáno', CRM.toOrder(c) ? h`data-orders="${c.id}"` : h`data-delivery="${c.id}"`) : ''}
     ${cell('vyreseno', now === 'vyreseno' ? 'on' : '', now === 'vyreseno' ? d(c.steps.montaz) : '', h`data-solve="${c.id}"`)}`;
 }
@@ -1564,6 +1565,7 @@ function pageDetail(c) {
   const claims = S.cases.filter((x) => x.claim && x.origin === c.id && !x.deleted);
   const ordered = c.purchases.filter((p) => p.orderedOn && !p.arrivedOn);
   const stepCell = (k) => {
+    if (k === 'termin' && CRM.comesBack(c) && !c.cancelled) return h`<li class="part"><button ${stepOpener(c, k)} title="Nedokončeno, domluvit nový termín"><b>${SHORT[k] ?? steps[k]}</b><small>Domluvit nový</small></button></li>`;
     const some = CRM.partial(c, k);
     const on = c.steps[k] && !some;
     return h`<li class="${some ? 'part' : on ? 'on' : k === next ? 'next' : ''}"><button ${stepOpener(c, k)} ${c.cancelled ? 'disabled' : ''} title="${some ? `${steps[k]}: ${some}` : steps[k]}"><b>${on ? icon('check') : ''}${SHORT[k] ?? steps[k]}</b><small>${some ? `Zatím ${some}` : on ? d(c.steps[k]) : k === next ? 'Další krok' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : ''}</small></button></li>`;
@@ -1572,6 +1574,7 @@ function pageDetail(c) {
       <div class="cardacts"><button class="btn small" data-open="interval">${c.serviceEvery ? 'Změnit' : 'Nastavit'}</button>${due ? h`<button class="btn small" data-do="novyservis" data-row="${c.id}">Založit servis</button>` : ''}</div>`}</section>`;
   // Nahoře je jediné hlavní tlačítko, zbylé možnosti jsou v okně Další.
   const complainBtn = canComplain(c) ? h`<button class="quiet" ${c.steps.montaz ? raw('data-open="druhreklamace"') : h`data-complain="${c.id}"`}>Reklamovat</button>` : '';
+  const again = h`<button class="btn" data-plan="${c.id}" data-install="${repair ? '' : 1}">${icon('kalendar')}Domluvit nový termín</button>`;
   const actions = [];
   if (!c.cancelled && !job) actions.push(h`<button class="btn" data-open="prevest">${icon('sipka')}Převést na zakázku</button>`);
   else if (!c.cancelled && repair) {
@@ -1579,12 +1582,13 @@ function pageDetail(c) {
     if (c.steps.montaz) { if (CRM.toInvoice(c)) actions.push(h`<button class="btn" data-step-row="${c.id}" data-step-key="fav">${icon('check')}Faktura vystavena</button>`); }
     else if (CRM.toOrder(c)) actions.push(h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat díl</button>`, solve);
     else if (CRM.waitsPart(c)) actions.push(h`<button class="btn" data-delivery="${c.id}">Díl dorazil</button>`, solve);
-    else actions.push(solve, h`<button class="btn" data-part="${c.id}">Čeká na díl</button>`);
+    else actions.push(...(CRM.comesBack(c) ? [again] : []), solve, h`<button class="btn" data-part="${c.id}">Čeká na díl</button>`);
   } else if (!c.cancelled) {
+    if (CRM.comesBack(c)) actions.push(again);
     if (CRM.depositDue(c) && !c.steps.objednano) actions.push(h`<button class="btn" data-issue="${c.id}">Vystavit zálohu</button>`);
     if (next === 'objednano' && CRM.depositState(c) === 'vystavena') actions.push(h`<button class="btn" data-advance="${c.id}">${icon('check')}Záloha zaplacena</button>`);
     if (next !== 'objednano' && CRM.toOrder(c)) actions.push(h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat zbývající</button>`);
-    if (next) actions.push(h`<button class="btn" ${stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : next === 'zaplaceno' ? 'Zapsat platbu' : next === 'termin' ? h`${icon('kalendar')}Naplánovat montáž` : next === 'fap' ? 'Přišla faktura dodavatele' : h`${icon('check')}${steps[next]}`}</button>`);
+    if (next && !(next === 'termin' && CRM.comesBack(c))) actions.push(h`<button class="btn" ${stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : next === 'zaplaceno' ? 'Zapsat platbu' : next === 'termin' ? h`${icon('kalendar')}Naplánovat montáž` : next === 'fap' ? 'Přišla faktura dodavatele' : h`${icon('check')}${steps[next]}`}</button>`);
   }
   const mainBtn = actions.length ? raw(actions[0].s.replace('class="btn"', 'class="btn primary"')) : '';
   return [closed ? 'vyrizene' : c.section, h`<header class="casehead"><div class="ch-top"><div>
@@ -2813,6 +2817,7 @@ document.addEventListener('drop', (ev) => {
     if (c.section === 'servis') {
       if (step === CRM.stage(c)) return null;
       if (step === 'novy') throw new UserError('Mezi nové se servis vrátí, když zrušíte jeho termín nebo díl.');
+      if (step === 'znovu') throw new UserError('Sem servis patří, když v jeho termínu zvolíte Nedokončeno.');
       ({ plan: openPlan, dil: openPart, vyreseno: openSolve })[step](id);
       return null;
     }

@@ -494,14 +494,14 @@ test('servis: nový, naplánováno, čeká na díl, vyřešeno', () => {
   M.setOrdered(s, c, c.purchases[0].id, M.today());
   eq([now(), M.toOrder(c), ids(s, 'servis', { stav: 'dil' })], [['dil', false], false, [c.id]]);
   M.setArrived(s, c, c.purchases[0].id, M.today());
-  eq([now(), M.status(c)[0]], [['novy', true], 'Díl dorazil']);
+  eq([now(), M.status(c)[0]], [['znovu', true], 'Díl dorazil']);
   M.setArrived(s, c, c.purchases[0].id, '');
   eq(now()[0], 'dil');
   M.setArrived(s, c, c.purchases[0].id, M.today());
   M.needPart(s, c, 'Pružina', s.suppliers[0].id); // druhý díl od stejného dodavatele
   eq([now()[0], c.purchases.length, M.toOrder(c), c.purchases.map((p) => M.itemsOf(c, p).map((i) => i.name))], ['dil', 2, true, [['Motor'], ['Pružina']]]);
   M.dropPart(s, c);
-  eq([now()[0], c.purchases.length, c.items.map((i) => i.name)], ['novy', 1, ['Motor']]);
+  eq([now()[0], c.purchases.length, c.items.map((i) => i.name)], ['znovu', 1, ['Motor']]);
   M.setStep(s, c, 'montaz', M.today());
   eq([now()[0], ids(s, 'servis', {}), ids(s, '', { stav: 'hotove' }), M.watch(s)], ['vyreseno', [], [c.id], []]);
   c.pay = 'prevodem';
@@ -509,7 +509,7 @@ test('servis: nový, naplánováno, čeká na díl, vyřešeno', () => {
   M.setStep(s, c, 'fav', M.today(-60));
   eq(M.watch(s), []); // placení se u servisu nehlídá
   M.setStep(s, c, 'montaz', null);
-  eq([now()[0], c.steps.dokonceno], ['novy', undefined]);
+  eq([now()[0], c.steps.dokonceno], ['znovu', undefined]);
 });
 
 test('starší servisy přejdou na nové stavy', () => {
@@ -700,4 +700,20 @@ test('potřeba zálohy z poptávky', () => {
   eq([M.depositText(c), M.depositState(c)], ['', 'nova']);
   M.setPayment(s, c, { on: M.today(), amount: 2000, pay: 'hotove', note: '' });
   eq([M.depositState(c), M.depositPaidOn(c)], ['zaplacena', M.today()]);
+});
+
+test('nedokončeno: servis i zakázka čekají na nový termín', () => {
+  const s = M.emptyState();
+  const c = make(s, 'servis');
+  M.plan(s, c, { date: M.today(), time: '08:00' });
+  M.unfinished(s, c, 0, 'chybí šroub');
+  eq([M.serviceState(c), M.comesBack(c), M.status(c)[0], ids(s, 'servis', { stav: 'znovu' }), ids(s, 'servis', { stav: 'novy' })], ['znovu', true, 'Přijet znovu', [c.id], []]);
+  M.plan(s, c, { date: M.today(2) });
+  eq([M.serviceState(c), M.comesBack(c)], ['plan', false]);
+  const z = make(s, 'zakazka');
+  M.plan(s, z, { date: M.today(), time: '08:00' }, true);
+  M.unfinished(s, z, 0, '');
+  eq([M.comesBack(z), z.steps.termin, M.status(z)[0]], [true, undefined, 'Přijet znovu']);
+  M.plan(s, z, { date: M.today(3) }, true);
+  eq([M.comesBack(z), z.steps.termin], [false, M.today(3)]);
 });

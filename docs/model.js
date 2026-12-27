@@ -21,7 +21,7 @@
   };
 
   /** Stavy servisu. Díl se ukazuje, jen když je potřeba. */
-  const SERVICE = { novy: 'Nový', plan: 'Naplánováno', dil: 'Čeká na díl', vyreseno: 'Vyřešeno' };
+  const SERVICE = { novy: 'Nový', plan: 'Naplánováno', znovu: 'Přijet znovu', dil: 'Čeká na díl', vyreseno: 'Vyřešeno' };
 
   class UserError extends Error {}
 
@@ -632,7 +632,9 @@
     c.part = null;
     log(s, c, 'Díl není potřeba');
   }
-  const serviceState = (c) => (c.steps.montaz ? 'vyreseno' : c.plannedOn ? 'plan' : waitsPart(c) ? 'dil' : 'novy');
+  /** Práce se nedokončila a nový termín ještě není. U servisu i potom, co dorazí díl, kvůli kterému se odjelo. */
+  const comesBack = (c) => !c.steps.montaz && !c.plannedOn && Boolean(c.again || (c.section === 'servis' && !waitsPart(c) && c.extra.some((x) => x.unfinished)));
+  const serviceState = (c) => (c.steps.montaz ? 'vyreseno' : c.plannedOn ? 'plan' : comesBack(c) ? 'znovu' : waitsPart(c) ? 'dil' : 'novy');
   const goodsReady = (c) => !c.complaints.some(blocks) && (c.purchases.length ? c.purchases.every((p) => p.arrivedOn) : Boolean(c.steps.dorazilo || c.steps.fap));
 
   /* ---------- Reklamace u dodavatele ---------- */
@@ -732,8 +734,8 @@
     if (waitsPart(c)) steps.push(['Díl dorazil', '']);
     steps.push(['Naplánováno', c.plannedOn], ['Vyřešeno', c.steps.montaz]);
     const next = steps.findIndex((y) => !y[1]);
-    const wait = c.cancelled ? 'Zrušeno' : { novy: 'Naplánovat termín', dil: 'Čeká na díl', plan: `Oprava ${d(c.plannedOn)}`, vyreseno: 'Vyřešeno' }[state];
-    return { steps: steps.map(([label, on], i) => [label, on, on ? 'on' : i === next ? 'next' : '']), wait, since: c.receivedOn, late: state === 'plan' ? c.plannedOn < today() : state === 'novy' && addDays(c.receivedOn, s.settings.watch.reklamace) <= today(), over: state === 'vyreseno' || Boolean(c.cancelled) };
+    const wait = c.cancelled ? 'Zrušeno' : { novy: 'Naplánovat termín', znovu: 'Domluvit nový termín', dil: 'Čeká na díl', plan: `Oprava ${d(c.plannedOn)}`, vyreseno: 'Vyřešeno' }[state];
+    return { steps: steps.map(([label, on], i) => [label, on, on ? 'on' : i === next ? 'next' : '']), wait, since: c.again?.on ?? c.receivedOn, late: state === 'plan' ? c.plannedOn < today() : ['novy', 'znovu'].includes(state) && addDays(c.again?.on ?? c.receivedOn, s.settings.watch.reklamace) <= today(), over: state === 'vyreseno' || Boolean(c.cancelled) };
   }
   const allComplaints = (s) => s.cases.filter((c) => !c.deleted).flatMap((c) => c.complaints.map((x) => ({ c, x })));
 
@@ -810,7 +812,7 @@
     if (c.again && !c.plannedOn && !c.steps.montaz) return ['Přijet znovu', 'part'];
     if (c.section === 'servis') {
       const now = serviceState(c);
-      return now === 'plan' ? [`Naplánováno ${d(c.plannedOn)}`, 'plan'] : now === 'dil' ? [toOrder(c) ? 'Čeká na díl, objednat' : 'Čeká na díl', 'part'] : c.steps.dorazilo ? ['Díl dorazil', 'new'] : ['Nový', 'new'];
+      return now === 'plan' ? [`Naplánováno ${d(c.plannedOn)}`, 'plan'] : now === 'dil' ? [toOrder(c) ? 'Čeká na díl, objednat' : 'Čeká na díl', 'part'] : c.steps.dorazilo ? ['Díl dorazil', 'new'] : now === 'znovu' ? ['Přijet znovu', 'part'] : ['Nový', 'new'];
     }
     const last = stage(c);
     const early = c.steps.zaplaceno ? ', zaplaceno' : '';
@@ -1178,7 +1180,7 @@
     if (section === 'servis') {
       const inState = (state) => (c) => c.section === 'servis' && open(c) && serviceState(c) === state;
       return {
-        aktivni: ['Rozpracované', open], novy: ['Nové, bez termínu', inState('novy')], naplanovano: ['Naplánované', inState('plan')], dil: ['Čeká na díl', inState('dil')],
+        aktivni: ['Rozpracované', open], novy: ['Nové, bez termínu', inState('novy')], naplanovano: ['Naplánované', inState('plan')], znovu: ['Přijet znovu', inState('znovu')], dil: ['Čeká na díl', inState('dil')],
         fakturovat: ['Vystavit fakturu', (c) => !c.cancelled && toInvoice(c)],
       };
     }
@@ -1477,7 +1479,7 @@
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,
