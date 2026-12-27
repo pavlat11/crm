@@ -186,7 +186,6 @@ function supplierField(sel, { required = false, empty = 'Zatím nevím', name = 
 const LOOKS = {
   monter: ['Pohled montéra', 'Když je vybraný montér, vidí jen Můj den, Kalendář a hledání.'],
   menu: ['Kratší menu', 'Hlavních šest položek nahoře, ostatní menší dole.'],
-  ukoly: ['Přehled jako seznam úkolů', 'Místo více bloků jeden seznam „Co dnes udělat“.'],
   detail: ['Čistší detail', 'Nahoře jedno hlavní tlačítko, platby, objednávky a historie se rozbalují.'],
 };
 const lookKey = 'crm-puvodni-vzhled';
@@ -313,7 +312,6 @@ function pageOverview(q) {
       ${me?.installer ? h`<a href="#/">Můj den</a>` : ''}<a href="#/?kdo=ja" ${mine ? raw('aria-current="true"') : ''}>Moje</a><a href="#/?kdo=vsichni" ${mine ? '' : raw('aria-current="true"')}>Celá firma</a></div>`;
   const welcome = S.cases.length ? '' : h`<section class="card"><h2>Zkušební verze</h2><p>Vše, co zadáte, se ukládá jen v tomto prohlížeči. Nikdo jiný to nevidí a na jiném zařízení to nebude.</p>
       <div class="actions"><button class="btn primary" data-do="ukazka">Vložit ukázková data</button><a class="btn" href="#/nova/poptavka">Založit první poptávku</a></div></section>`;
-  if (look('ukoly')) return ['prehled', h`${pageTasks(mine, seg)}${welcome}`];
   const tiles = [['poptavka', 'aktivni', 'Otevřené poptávky', 'poptavky', 'ink'], ['', 'zamerit', 'K zaměření', 'vse', 'ink'], ['', 'objednat', 'Čeká na objednání', 'vse', 'info'], ['', 'fap', 'Čeká na fakturu dodavatele', 'vse', 'info'],
     ['', 'zbozi', 'Čeká na zboží', 'vse', 'info'],
     ['', 'planovat', 'Domluvit termín', 'vse', 'plan'], ['', 'fakturovat', 'K fakturaci', 'vse', 'warn'], ['', 'nezaplaceno', 'Nezaplaceno zákazníkem', 'vse', 'bad']];
@@ -362,85 +360,6 @@ function watchList(who, all) {
 
 /* ---------- Kalendář ---------- */
 
-/* „Co dnes udělat“: u každého řádku jedno tlačítko, ostatní možnosti jsou pod třemi tečkami. */
-const callBtn = (c) => (c.phone ? h`<a class="btn small" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : h`<button class="btn small" data-mail="volny" data-row="${c.id}">${icon('mail')}Napsat</button>`);
-const TASK_MAIN = {
-  ...WATCH_ACTS,
-  ozvat: callBtn, nabidka: callBtn,
-  zamerit: (c) => h`<button class="btn small" data-plan="${c.id}">Naplánovat</button>`,
-  splatnost: (c) => h`<button class="btn small" data-mail="upominka" data-row="${c.id}">Poslat upomínku</button>`,
-  servis: (c) => h`<button class="btn small" data-do="novyservis" data-row="${c.id}">Založit servis</button>`,
-};
-const TASK_MENU = {
-  ozvat: (c) => h`<button data-step-row="${c.id}" data-step-key="kontakt">Zákazník kontaktován</button><button data-plan="${c.id}">Naplánovat zaměření</button>`,
-  splatnost: (c) => h`<button data-payments="${c.id}">Zapsat platbu</button>`,
-};
-/** Hotový termín: zaměřeno, namontováno nebo vyřešeno. */
-function visitDone(c) {
-  const kind = CRM.kindOf(c);
-  return kind === 'servis' ? h`<button class="btn small" data-solve="${c.id}">Vyřešeno</button>`
-    : h`<button class="btn small" data-do="hotovo" data-row="${c.id}" data-step="${CRM.DONE_STEP[kind]}">${kind === 'zamereni' ? 'Zaměřeno' : 'Namontováno'}</button>`;
-}
-function visitMenu(c) {
-  return h`<button data-plan="${c.id}" data-visit="${c.visit || ''}">Změnit termín</button>${CRM.kindOf(c) !== 'zamereni' && c.plannedOn <= today() ? h`<button data-unfinished="${c.id}" data-visit="${c.visit || ''}">Nedokončeno, přijedeme znovu</button>` : ''}`;
-}
-function taskRow({ c, kind, text, main, menu }) {
-  const mail = WATCH_MAILS[kind] && kind !== 'splatnost';
-  return h`<div class="task"><a href="#/z/${c.id}"><b>${c.customer}</b><small>${goods(c) || c.description || catLabel(c)}</small></a><span class="reason">${text}</span>
-    <span class="taskbtn">${main}<details class="dots"><summary aria-label="Další možnosti" title="Další možnosti">⋯</summary><div>${menu}
-      ${c.phone && TASK_MAIN[kind] !== callBtn ? h`<a href="${phoneLink(c)}">Zavolat ${c.phone}</a>` : ''}
-      ${mail ? h`<button data-mail="${WATCH_MAILS[kind]}" data-row="${c.id}">Napsat e-mail</button>` : ''}
-      <a href="#/z/${c.id}">Otevřít záznam</a>
-      ${kind && kind in S.settings.watch || ['bezzbozi', 'servis', 'zaloha', 'storno'].includes(kind) ? h`<button data-do="odlozit" data-row="${c.id}" data-kind="${kind}">Odložit o týden</button>` : ''}</div></details></span></div>`;
-}
-/** Úkoly ve čtyřech skupinách podle naléhavosti. */
-function tasks(who) {
-  const own = (c) => !who || c.users.includes(who);
-  const out = { hori: [], dnes: [], vyridit: [], pocka: [] };
-  const watch = CRM.watch(S).filter(({ c }) => own(c));
-  const seen = new Set();
-  const visits = CRM.allVisits(S).filter((c) => !CRM.planDone(c) && own(c)).sort(byTime);
-  for (const c of visits.filter(CRM.overdue).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn))) {
-    if (seen.has(c.id)) continue;
-    seen.add(c.id);
-    out.hori.push({ c, text: `${KINDS[CRM.kindOf(c)]} ${d(c.plannedOn)} není potvrzené`, main: visitDone(c), menu: visitMenu(c) });
-  }
-  for (const c of visits.filter((x) => x.plannedOn === today())) {
-    seen.add(c.id);
-    const text = `${c.plannedTime || 'Bez času'} ${KINDS[CRM.kindOf(c)].toLowerCase()}${c.users.length ? `, ${people(c).map((u) => u.name).join(', ')}` : ', nikdo nepřiřazen'}`;
-    if (c.users.length) out.dnes.push({ c, text, main: visitDone(c), menu: visitMenu(c) });
-    else out.hori.push({ c, text: `Dnes ${text}`, main: h`<button class="btn small" data-plan="${c.id}" data-visit="${c.visit || ''}">Přiřadit montéra</button>` });
-  }
-  const urgent = ['splatnost', 'bezzbozi', 'dodani', 'storno'];
-  for (const { c, kind, text } of watch) {
-    // Nedodané zboží k blížící se montáži by jinak bylo v seznamu dvakrát.
-    if (kind === 'dodani' && watch.some((x) => x.c === c && x.kind === 'bezzbozi')) continue;
-    seen.add(c.id);
-    const late = urgent.includes(kind) || (kind === 'zaloha' && CRM.depositState(c) === 'vystavena');
-    out[late ? 'hori' : kind === 'servis' ? 'pocka' : 'vyridit'].push({ c, kind, text, main: TASK_MAIN[kind](c), menu: TASK_MENU[kind]?.(c) });
-  }
-  // Co je na řadě, ale ještě to nespěchá. Nové poptávky patří mezi dnešní práci.
-  const ready = [['zamerit', 'zamerit', 'Domluvit zaměření'], ['objednat', 'objednat', 'Objednat u dodavatele'], ['planovat', 'termin', 'Domluvit termín'], ['fakturovat', 'fakturovat', 'Vystavit fakturu']];
-  for (const [stav, kind, text] of ready) for (const c of CRM.search(S, '', { stav, kdo: who || '' })) {
-    if (seen.has(c.id) || (kind === 'zamerit' && c.plannedOn)) continue;
-    seen.add(c.id);
-    if (c.section === 'poptavka' && !Object.keys(c.steps).length) out.vyridit.push({ c, kind: 'ozvat', text: 'Nová poptávka, ozvat se', main: TASK_MAIN.ozvat(c), menu: TASK_MENU.ozvat(c) });
-    else out.pocka.push({ c, kind, text, main: TASK_MAIN[kind](c) });
-  }
-  return out;
-}
-function pageTasks(mine, seg) {
-  const t = tasks(mine ? S.me : 0);
-  const now = t.hori.length + t.dnes.length + t.vyridit.length;
-  const group = (k, label, list) => (list.length ? h`<section class="tasks t-${k}"><h2>${label} <small>${list.length}</small></h2>${list.slice(0, 10).map(taskRow)}
-    ${list.length > 10 ? h`<details class="rest"><summary>Zobrazit dalších ${list.length - 10}</summary>${list.slice(10).map(taskRow)}</details>` : ''}</section>` : '');
-  const tomorrow = CRM.allVisits(S).filter((c) => c.plannedOn === today(1) && !CRM.planDone(c) && (!mine || c.users.includes(S.me))).length;
-  return h`<div class="head"><h1>Co dnes udělat <small>${now || ''}</small></h1>${seg}</div>
-    ${now || !S.cases.length ? '' : h`<p class="okbox">Na dnešek nic nezbývá.</p>`}
-    ${group('hori', 'Spěchá', t.hori)}${group('dnes', 'Dnes v terénu', t.dnes)}${group('vyridit', 'Vyřídit', t.vyridit)}
-    ${t.pocka.length ? h`<details class="tasks t-pocka" data-fold="pocka" ${folds.get('pocka') ? 'open' : ''}><summary>Může počkat <small>${t.pocka.length}</small></summary>${t.pocka.map(taskRow)}</details>` : ''}
-    ${S.cases.length ? h`<p class="hint">Zítra: ${tomorrow || 'žádné'} ${tomorrow === 1 ? 'termín' : tomorrow > 1 && tomorrow < 5 ? 'termíny' : 'termínů'}. Další dny jsou v <a href="#/kalendar">Kalendáři</a>.</p>` : ''}`;
-}
 const byTime = (a, b) => (a.plannedTime || '99').localeCompare(b.plannedTime || '99');
 /** Název kroku. Servis má krok faktury jen na pozadí, kvůli připomínce u převodu. */
 const stepName = (c, k) => STEPS[c.section][k] ?? 'Faktura vystavena';
@@ -2445,7 +2364,6 @@ const perform = (el, form, by) => run(() => {
 
 document.addEventListener('click', (ev) => {
   const t = ev.target;
-  app.querySelectorAll('.dots[open]').forEach((x) => { if (!x.contains(t) || t.closest('.dots a, .dots button')) x.open = false; });
   if (t.closest('.nextacts > *')) t.closest('dialog').close();
   const slot = t.closest('[data-settime]');
   if (slot) {
