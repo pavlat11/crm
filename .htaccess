@@ -1,0 +1,4 @@
+# Hosting, kde nejde nastavit kořen webu na složku public/:
+# všechno se přesměruje dovnitř, takže app/ ani data/ nejsou z webu dostupné.
+RewriteEngine On
+RewriteRule ^(.*)$ public/$1 [L]
