@@ -4,7 +4,7 @@ Evidence poptávek, zakázek, zakázek Hörmann a servisu. Funguje v prohlíže�
 
 ## Zkušební verze v HTML
 
-Složka `docs/` je celé CRM jen v HTML a JavaScriptu, bez serveru a databáze. Běží na GitHub Pages: v repozitáři **Settings → Pages**, Source **Deploy from a branch**, složka **/docs**.
+Složka `docs/` je celé CRM jen v HTML a JavaScriptu, bez serveru a databáze. Běží na GitHub Pages: v repozitáři **Settings → Pages**, Source **Deploy from a branch**, složka **/docs** nebo **/ (root)**, funguje obojí.
 
 Data i fotky zůstávají v prohlížeči, kde byly zadané. Nesdílejí se mezi lidmi ani zařízeními. V Nastavení se dají uložit do souboru a načíst jinde.
 
