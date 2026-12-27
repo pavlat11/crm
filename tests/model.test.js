@@ -69,6 +69,22 @@ test('nezaplacené a hledání', () => {
   eq(ids(s, 'zakazka', { kat: 'vrata', typ: 'montaz', stav: 'vse' }), []);
 });
 
+test('termín montáže', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  M.setStep(s, c, 'fap', M.today());
+  eq(ids(s, 'zakazka', { stav: 'planovat' }), [c.id]);
+  M.setStep(s, c, 'termin', M.today(5));
+  eq([c.plannedOn, M.status(c)[0]], [M.today(5), `Montáž ${M.d(M.today(5))}`]);
+  eq([ids(s, 'zakazka', { stav: 'planovat' }), ids(s, 'zakazka', { stav: 'montaz' })], [[], [c.id]]);
+  M.saveCase(s, c.id, 'zakazka', { plannedOn: M.today(9) });
+  eq(c.steps.termin, M.today(9));
+  M.setStep(s, c, 'montaz', M.today());
+  eq(M.status(c)[0], 'Namontováno');
+  M.setStep(s, c, 'termin', null);
+  eq(c.plannedOn, '');
+});
+
 test('hledání prochází všechen text', () => {
   const s = M.emptyState();
   const c = make(s, 'horrman', { phone: '601 000 001', users: [s.users[2].id] });
@@ -86,9 +102,9 @@ test('ukázková data jdou založit', () => {
   M.addSamples(s);
   eq(s.cases.length, 58);
   for (const k of ['poptavka', 'zakazka', 'horrman', 'servis']) eq(M.search(s, k, {}).length > 5, true);
-  for (const stav of ['objednat', 'fap', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
+  for (const stav of ['objednat', 'fap', 'planovat', 'montaz', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
   for (const kat of Object.keys(M.CATEGORIES)) eq(M.search(s, '', { kat }).length > 3, true);
-  for (const c of s.cases) for (const x of [c.receivedOn, ...Object.values(c.steps)]) eq(x <= M.today(), true);
+  for (const c of s.cases) for (const x of [c.receivedOn, ...Object.entries(c.steps).filter(([k]) => k !== 'termin').map(([, v]) => v)]) eq(x <= M.today(), true);
   M.addSamples(s); // podruhé nesmí narazit na obsazená čísla
   eq(new Set(s.cases.map(M.numberOf)).size, 116);
 });

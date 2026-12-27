@@ -11,7 +11,7 @@
   const SUBTYPES = { montaz: 'Montáž', servis: 'Servis' };
   const METHODS = { hotove: 'Hotově', prevod: 'Převodem', karta: 'Kartou' };
   const JOB_STEPS = {
-    zamereno: 'Zaměřeno', objednano: 'Objednáno', fap: 'Faktura od dodavatele', montaz: 'Namontováno',
+    zamereno: 'Zaměřeno', objednano: 'Objednáno', fap: 'Faktura od dodavatele', termin: 'Termín montáže', montaz: 'Namontováno',
     fav: 'Faktura vystavena', zaplaceno: 'Zaplaceno od zákazníka', dokonceno: 'Dokončeno',
   };
   const STEPS = {
@@ -114,6 +114,9 @@
     }
     if (old) {
       Object.assign(old, data, num);
+      // Přeplánovaná montáž: krok drží stejné datum jako termín záznamu.
+      if (old.steps.termin && old.plannedOn) old.steps.termin = old.plannedOn;
+      else delete old.steps.termin;
       log(s, old, 'Upraveny údaje');
       return old;
     }
@@ -146,10 +149,12 @@
     if (!label) throw new UserError('Neznámý krok.');
     if (!date) {
       delete c.steps[step];
+      if (step === 'termin') Object.assign(c, { plannedOn: '', plannedTime: '' });
       log(s, c, `Zrušen krok: ${label}`);
       return;
     }
     c.steps[step] = date;
+    if (step === 'termin') c.plannedOn = date;
     if (step === 'objednano') c.purchases.forEach((p) => { p.orderedOn ||= date; });
     log(s, c, `${label} ${d(date)}`);
   }
@@ -173,12 +178,14 @@
     const defs = STEPS[c.section];
     if (defs.dokonceno && c.steps.dokonceno) return c.steps.zaplaceno ? [defs.dokonceno, 'done'] : [`${defs.dokonceno}, nezaplaceno`, 'warn'];
     const last = Object.keys(defs).filter((k) => c.steps[k]).at(-1);
+    if (last === 'termin') return [`Montáž ${d(c.steps.termin)}`, 'plan'];
     return last ? [defs[last], 'run'] : ['Nové', 'new'];
   }
 
   /* ---------- Seznamy ---------- */
 
   const job = (c) => c.section !== 'poptavka' && !c.cancelled;
+  const install = (c) => job(c) && open(c) && c.section !== 'servis' && !c.steps.montaz;
   const open = (c) => !c.cancelled && !c.steps.dokonceno;
   function filters(section) {
     if (section === 'poptavka') {
@@ -191,16 +198,20 @@
         zrusene: ['Zrušené', (c) => c.section === 'poptavka' && c.cancelled],
       };
     }
-    return {
+    const all = {
       aktivni: ['Rozpracované', open],
       objednat: ['Čeká na objednání', (c) => job(c) && open(c) && !c.steps.objednano],
       fap: ['Čeká na fakturu dodavatele', (c) => job(c) && open(c) && c.steps.objednano && !c.steps.fap],
+      planovat: ['Domluvit montáž', (c) => install(c) && c.steps.fap && !c.steps.termin],
+      montaz: ['Montáž naplánovaná', (c) => install(c) && c.steps.termin],
       fakturovat: ['K fakturaci', (c) => job(c) && (c.steps.montaz || c.steps.dokonceno) && !c.steps.fav && !c.steps.zaplaceno],
       nezaplaceno: ['Nezaplaceno', (c) => job(c) && (c.steps.fav || c.steps.montaz || c.steps.dokonceno) && !c.steps.zaplaceno],
       hotove: ['Dokončené', (c) => job(c) && c.steps.dokonceno],
       zrusene: ['Zrušené', (c) => c.cancelled],
       vse: ['Vše', () => true],
     };
+    if (section === 'servis') { delete all.planovat; delete all.montaz; }
+    return all;
   }
 
   /** Všechen text záznamu po polích: [kde, text]. Z historie jen ručně psané poznámky, ne automatické zápisy. */
@@ -310,17 +321,19 @@
       if (viaInquiry) { convert(s, c.id, section); stamp(Math.max(0, age - 1)); }
       if (section !== 'poptavka' && i % 5) c.price = price * count;
 
-      Object.keys(STEPS[section]).slice(0, done).forEach((step, k) => {
+      Object.keys(STEPS[section]).filter((k) => k !== 'termin').slice(0, done).forEach((step, k) => {
         if (!c.purchases.length && (step === 'objednano' || step === 'fap')) return;
         const ago = Math.max(0, Math.round(age - ((k + 1) * age) / (done + 1)));
         const date = today(-ago);
         if (step === 'fap') c.purchases.forEach((p) => Object.assign(p, { invoiceNo: String(fap + Math.floor(i / 4)), invoiceOn: date }));
         if (step === 'fav') c.invoiceNo = `FAV${date.slice(0, 4)}${pad(i + 1, 4)}`;
         if (step === 'zaplaceno' && c.price) { addPayment(s, c, { date, amount: c.price - paid(c), method: ['hotove', 'prevod', 'karta'][i % 3] }); stamp(ago); }
+        if (step === 'montaz') { setStep(s, c, 'termin', date); stamp(ago); }
         setStep(s, c, step, date);
         stamp(ago);
         if (step === 'objednano' && c.price > 8000) { addPayment(s, c, { date, amount: Math.round(c.price * 0.3 / 1000) * 1000, method: 'hotove', note: 'záloha' }); stamp(ago); }
       });
+      if (STEPS[section].termin && done === 3 && plan > 0) { setStep(s, c, 'termin', today(plan)); stamp(0); }
       return c;
     };
     const G = SAMPLE_GOODS, H = SAMPLE_HORRMAN, V = SAMPLE_SERVICE;
