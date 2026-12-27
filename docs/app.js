@@ -801,7 +801,7 @@ function openOrder(id, purchase, key = 'objednavka') {
 
 const allPurchases = () => S.cases.filter((c) => !c.deleted).flatMap((c) => c.purchases.map((p) => ({ c, p })));
 const awaitsInvoice = ({ c, p }) => !CRM.invoiced(p) && (c.cancelled ? p.orderedOn && !p.stornoOn : c.section !== 'poptavka');
-const invoiceRow = ({ c, p }) => h`<label class="nrow"><input type="checkbox" name="rows" value="${p.id}"><span><b>${CRM.numberOf(c)} ${c.customer}</b><small>${[goods({ items: CRM.itemsOf(c, p) }) || goods(c), p.orderedOn ? `objednáno ${d(p.orderedOn)}` : 'zatím neobjednáno', c.cancelled ? 'zakázka je zrušená' : ''].filter(Boolean).join(', ')}</small></span></label>`;
+const invoiceRow = ({ c, p }, picked = 0) => h`<label class="nrow"><input type="checkbox" name="rows" value="${p.id}" ${p.id === picked ? 'checked' : ''}><span><b>${CRM.numberOf(c)} ${c.customer}</b><small>${[goods({ items: CRM.itemsOf(c, p) }) || goods(c), p.orderedOn ? `objednáno ${d(p.orderedOn)}` : 'zatím neobjednáno', c.cancelled ? 'zakázka je zrušená' : ''].filter(Boolean).join(', ')}</small></span></label>`;
 /** Faktura přímo ze zakázky. Když je společná, zaškrtnou se tu i ostatní zakázky. */
 function openInvoice(id, purchase) {
   const c = CRM.find(S, id);
@@ -810,7 +810,7 @@ function openInvoice(id, purchase) {
   popup(h`<dialog id="okno"><form data-do="faktura" data-supplier-id="${p.supplier}"><h2>Faktura od: ${supplierName(p.supplier)}</h2><input type="hidden" name="rows" value="${p.id}">
     <div class="grid2">${field('Číslo faktury', 'invoiceNo', '', 'required maxlength="60" autocomplete="off"')}${field('Datum faktury', 'invoiceOn', today(), 'type="date" required')}</div>
     <label class="tickbox"><input type="checkbox" name="arrived"> Zboží už dorazilo</label>
-    ${others.length ? h`<details><summary>Faktura je i za jiné zakázky (${others.length})</summary><fieldset class="near"><div class="sift">${others.map(invoiceRow)}</div></fieldset></details>` : ''}
+    ${others.length ? h`<details><summary>Faktura je i za jiné zakázky (${others.length})</summary><fieldset class="near"><div class="sift">${others.map((x) => invoiceRow(x))}</div></fieldset></details>` : ''}
     <div class="actions"><button class="btn primary">Uložit fakturu</button>${closeBtn}</div></form></dialog>`, 'okno');
 }
 /** Krok Faktura od dodavatele: u každého dodavatele zvlášť přišla, nebo zrušit. */
@@ -838,11 +838,11 @@ function openSupplierInvoice(sup = 0, typed = {}) {
   const count = (id) => open.filter(({ p }) => p.supplier === id).length;
   const due = (id) => open.filter(({ p }) => p.supplier === id && p.orderedOn).length;
   const list = S.suppliers.filter((x) => count(x.id)).sort(byName);
-  const mine = open.filter(({ p }) => p.supplier === sup).sort((a, b) => (a.p.orderedOn || '9').localeCompare(b.p.orderedOn || '9'));
+  const mine = open.filter(({ p }) => p.supplier === sup).sort((a, b) => (b.p.id === typed.pick) - (a.p.id === typed.pick) || (a.p.orderedOn || '9').localeCompare(b.p.orderedOn || '9')); // zakázka, u které člověk klikl, je první
   popup(h`<dialog id="okno" class="wide"><form data-do="faktura" data-supplier-id="${sup || ''}"><h2>Zadat fakturu dodavatele</h2>
     ${list.length ? h`<label class="f"><span>Dodavatel</span><select data-invoicefrom required><option value="">Vyberte dodavatele</option>${options(list.map((x) => [x.id, `${x.name}${due(x.id) ? ` (čeká ${due(x.id)})` : ''}`]), sup)}</select></label>` : h`<p class="empty">Na žádnou fakturu se teď nečeká.</p>`}
     ${mine.length ? h`<div class="grid2">${field('Číslo faktury', 'invoiceNo', typed.no, 'required maxlength="60" autocomplete="off"')}${field('Datum faktury', 'invoiceOn', typed.on || today(), 'type="date" required')}</div>
-      <fieldset class="near"><legend>Kterých zakázek se týká</legend>${mine.length > 6 ? h`<input type="search" data-sift placeholder="Najít zakázku" aria-label="Najít zakázku">` : ''}<div class="sift">${mine.map(invoiceRow)}</div></fieldset>
+      <fieldset class="near"><legend>Kterých zakázek se týká</legend>${mine.length > 6 ? h`<input type="search" data-sift placeholder="Najít zakázku" aria-label="Najít zakázku">` : ''}<div class="sift">${mine.map((x) => invoiceRow(x, typed.pick))}</div></fieldset>
       <label class="tickbox"><input type="checkbox" name="arrived"> Zboží už dorazilo</label>` : ''}
     <div class="actions">${mine.length ? h`<button class="btn primary">Uložit fakturu</button>` : ''}${closeBtn}</div></form></dialog>`, 'okno');
 }
@@ -857,6 +857,12 @@ function openInvoiceEdit(ids) {
 }
 /** Pole pro hledání na stránce, všude na stejném místě a se stejným chováním. */
 const pageSearch = (q, what = 'na stránce') => h`<input type="search" name="q" value="${q}" placeholder="Hledat ${what}" aria-label="Hledat ${what}">`;
+const MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
+/** Období ve filtru: celý rok nebo měsíc, jen ta, ve kterých něco je. Hodnota je začátek data, třeba 2026 nebo 2026-12. */
+function periodOptions(dates, sel) {
+  const months = [...new Set(dates.map((x) => x.slice(0, 7)))].sort().reverse();
+  return [...new Set(months.map((m) => m.slice(0, 4)))].map((y) => h`<optgroup label="${y}">${options([[y, `celý rok ${y}`], ...months.filter((m) => m.startsWith(y)).map((m) => [m, `${MONTHS[Number(m.slice(5)) - 1]} ${y}`])], sel)}</optgroup>`);
+}
 function pageInvoices(q) {
   const sup = Number(q.dod) || 0;
   const words = CRM.wordsOf(q.q);
@@ -864,24 +870,34 @@ function pageInvoices(q) {
     const hay = CRM.fold([supplierName(p.supplier), p.invoiceNo, CRM.numberOf(c), c.customer, goods({ items: CRM.itemsOf(c, p) }), p.note].join(' '));
     return words.every((w) => hay.includes(w));
   };
-  const open = allPurchases().filter((x) => awaitsInvoice(x) && x.p.orderedOn && (!sup || x.p.supplier === sup) && fits(x)).sort((a, b) => a.p.orderedOn.localeCompare(b.p.orderedOn));
-  const waiting = [...new Set(open.map(({ p }) => p.supplier))].map((id) => [id, open.filter(({ p }) => p.supplier === id)]);
-  const past = enteredInvoices().filter((rs) => (!sup || rs[0].p.supplier === sup) && (!q.fa || rs[0].p.invoiceNo === q.fa) && rs.some(fits));
-  const [shown, pager] = paged(past, 'faktury', q);
+  const allOpen = allPurchases().filter((x) => awaitsInvoice(x) && x.p.orderedOn);
+  const allPast = enteredInvoices();
+  const inTime = (on) => !q.obdobi || on.startsWith(q.obdobi);
+  // Nejdřív bez dodavatele, ať je v jeho nabídce vidět, kolik u koho je.
+  const openAny = allOpen.filter((x) => inTime(x.p.orderedOn) && fits(x)).sort((a, b) => a.p.orderedOn.localeCompare(b.p.orderedOn));
+  const pastAny = allPast.filter((rs) => inTime(rs[0].p.invoiceOn) && (!q.fa || rs[0].p.invoiceNo === q.fa) && rs.some(fits));
+  const open = openAny.filter(({ p }) => !sup || p.supplier === sup);
+  const past = pastAny.filter((rs) => !sup || rs[0].p.supplier === sup);
+  // Bez vybraného stavu se ukáže, na co se čeká. Když hledání odpovídají jen zadané, rovnou ty.
+  const state = q.fa ? 'zadane' : ['ceka', 'zadane'].includes(q.stav) ? q.stav : words.length && !open.length && past.length ? 'zadane' : 'ceka';
+  const waits = state === 'ceka';
+  const [shown, pager] = paged(waits ? open : past, 'faktury', q);
+  const tab = (k, label, n) => h`<a href="${href('faktury', { ...q, stav: k, fa: '', str: '' })}" ${state === k ? raw('aria-current="true"') : ''}>${label} <small>${n}</small></a>`;
+  const bySup = (id) => (waits ? openAny.filter(({ p }) => p.supplier === id) : pastAny.filter((rs) => rs[0].p.supplier === id)).length;
+  const known = new Set([...allOpen.map(({ p }) => p.supplier), ...allPast.map((rs) => rs[0].p.supplier), sup]);
   const jobs = (rs) => h`${rs.slice(0, 4).map(({ c }) => h`<a href="#/z/${c.id}">${mark(`${CRM.numberOf(c)} ${c.customer}`, words)}</a>`)}${rs.length > 4 ? h`<details><summary>a další ${rs.length - 4}</summary>${rs.slice(4).map(({ c }) => h`<a href="#/z/${c.id}">${mark(`${CRM.numberOf(c)} ${c.customer}`, words)}</a>`)}</details>` : ''}`;
-  const filtered = sup || q.q || q.fa;
+  const filtered = sup || q.q || q.fa || q.obdobi;
+  const empty = h`<p class="empty">${filtered ? 'Tomuto výběru nic neodpovídá.' : waits ? 'Všechny faktury za objednané zboží už přišly.' : 'Zatím není zadaná žádná faktura.'}</p>`;
   return ['faktury', h`<div class="head"><h1>Faktury dodavatelů</h1><button class="btn primary" data-supplierinvoice="${sup || ''}">${icon('plus')}Zadat fakturu</button></div>
-    <form class="filters" data-do="filtr" data-path="faktury" data-auto>${pageSearch(q.q, 've fakturách')}
-      <select name="dod" aria-label="Dodavatel" class="${sup ? 'set' : ''}"><option value="">Všichni dodavatelé</option>${options([...S.suppliers].sort(byName).map((x) => [x.id, x.name]), sup)}</select>
-      ${filtered ? h`<a class="link" href="#/faktury">Zrušit filtry</a>` : ''}</form>
-    ${q.fa ? '' : h`<h2>Čeká se na fakturu <small>${open.length || ''}</small></h2>
-    ${waiting.length ? h`<div class="table bills waiting"><div class="tr th"><span>Dodavatel</span><span>Zakázky</span><span>Nejstarší objednávka</span><span></span></div>
-      ${waiting.map(([id, rs]) => h`<div class="tr"><span class="b1"><b>${mark(supplierName(id), words)}</b> <small>${rs.length}</small></span><div class="b2">${jobs(rs)}</div><span class="b3">${d(rs[0].p.orderedOn)} <small>${daysSince(rs[0].p.orderedOn)}</small></span><span class="b4"><button class="btn small" data-supplierinvoice="${id}">Zadat fakturu</button></span></div>`)}</div>`
-    : h`<p class="empty">${filtered ? 'Tomuto výběru nic neodpovídá.' : 'Všechny faktury za objednané zboží už přišly.'}</p>`}`}
-    <h2>Zadané faktury <small>${past.length || ''}</small></h2>
-    ${shown.length ? h`<div class="table bills"><div class="tr th"><span>Číslo faktury</span><span>Zakázky</span><span>Dodavatel</span><span>Datum</span><span></span></div>
-      ${shown.map((rs) => h`<div class="tr"><span class="b1">${rs[0].p.invoiceNo ? h`<b>${mark(rs[0].p.invoiceNo, words)}</b>` : h`<span class="none">bez čísla</span>`}</span><div class="b2">${jobs(rs)}</div><span class="b3">${mark(supplierName(rs[0].p.supplier), words)}</span><span class="b5">${d(rs[0].p.invoiceOn)}</span><span class="b4"><button class="edit" data-invoiceedit="${rs.map(({ p }) => p.id).join()}" aria-label="Upravit fakturu" title="Upravit nebo zrušit">${icon('upravit')}</button></span></div>`)}</div>`
-    : h`<p class="empty">${filtered ? 'Tomuto výběru nic neodpovídá.' : 'Zatím není zadaná žádná faktura.'}</p>`}
+    <nav class="tabs" aria-label="Stav faktur">${tab('ceka', 'Čeká se na fakturu', open.length)}${tab('zadane', 'Zadané', past.length)}</nav>
+    <form class="filters" data-do="filtr" data-path="faktury" data-auto><input type="hidden" name="stav" value="${q.stav}">${pageSearch(q.q, 've fakturách')}
+      <select name="dod" aria-label="Dodavatel" class="${sup ? 'set' : ''}"><option value="">Všichni dodavatelé</option>${options(S.suppliers.filter((x) => known.has(x.id)).sort(byName).map((x) => [x.id, `${x.name} (${bySup(x.id)})`]), sup)}</select>
+      <select name="obdobi" aria-label="Období" title="${waits ? 'Podle data objednání' : 'Podle data faktury'}" class="${q.obdobi ? 'set' : ''}"><option value="">Celé období</option>${periodOptions([...allOpen.map(({ p }) => p.orderedOn), ...allPast.map((rs) => rs[0].p.invoiceOn)].filter(Boolean), q.obdobi)}</select>
+      ${filtered ? h`<a class="link" href="${href('faktury', { stav: q.stav })}">Zrušit filtry</a>` : ''}</form>
+    ${!shown.length ? empty : waits ? h`<div class="table bills waiting"><div class="tr th"><span>Dodavatel</span><span>Zakázka</span><span>Objednáno</span><span></span></div>
+      ${shown.map(({ c, p }) => h`<div class="tr"><span class="b1"><b>${mark(supplierName(p.supplier), words)}</b></span><div class="b2"><a href="#/z/${c.id}">${mark(`${CRM.numberOf(c)} ${c.customer}`, words)}</a><small>${mark(goods({ items: CRM.itemsOf(c, p) }), words)}</small></div><span class="b3">${d(p.orderedOn)} <small>${daysSince(p.orderedOn)}</small></span><span class="b4"><button class="btn small" data-supplierinvoice="${p.supplier}" data-pick="${p.id}">Zadat fakturu</button></span></div>`)}</div>`
+    : h`<div class="table bills"><div class="tr th"><span>Číslo faktury</span><span>Zakázky</span><span>Dodavatel</span><span>Datum</span><span></span></div>
+      ${shown.map((rs) => h`<div class="tr"><span class="b1">${rs[0].p.invoiceNo ? h`<b>${mark(rs[0].p.invoiceNo, words)}</b>` : h`<span class="none">bez čísla</span>`}</span><div class="b2">${jobs(rs)}</div><span class="b3">${mark(supplierName(rs[0].p.supplier), words)}</span><span class="b5">${d(rs[0].p.invoiceOn)}</span><span class="b4"><button class="edit" data-invoiceedit="${rs.map(({ p }) => p.id).join()}" aria-label="Upravit fakturu" title="Upravit nebo zrušit">${icon('upravit')}</button></span></div>`)}</div>`}
     ${pager}`];
 }
 
@@ -2587,7 +2603,7 @@ document.addEventListener('click', (ev) => {
   }
   const bill = t.closest('[data-supplierinvoice]');
   if (bill) {
-    openSupplierInvoice(Number(bill.dataset.supplierinvoice));
+    openSupplierInvoice(Number(bill.dataset.supplierinvoice), { pick: Number(bill.dataset.pick) || 0 });
     return;
   }
   const billEdit = t.closest('[data-invoiceedit]');

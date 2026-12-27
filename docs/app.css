@@ -304,3 +304,4 @@ body{padding:0 0 calc(70px + env(safe-area-inset-bottom))}
 .withside .cal:not(.month) .ev>span small{display:none}.calside>.btn{margin:4px 10px 0;justify-content:center}
 .needdep{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 14px;min-height:46px}.needdep .tickbox{font-weight:600;cursor:pointer}.depsum{display:flex;gap:8px}.needdep .depsum{display:none}.needdep:has([name=deposit]:checked) .depsum{display:flex}.depsum input{width:170px}.depsum select{width:auto}.c7 .dep{display:block;margin-top:2px;color:var(--warn);font-weight:600}
 .cp-side{display:block;margin-bottom:2px;font-size:12.5px;font-weight:650;color:var(--plan)}.cp-side.zakaznik{color:var(--info)}
+.bills.waiting .b2 small{align-self:center}
