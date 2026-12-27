@@ -294,7 +294,7 @@ function table(cases, head, words = [], closed = false) {
       <span class="c0">${mark(CRM.numberOf(c), words)}</span><span class="c1">${mark(c.customer, words)}</span><span class="c2">${mark(town(c), words)}</span>
       <span class="c3" title="${catLabel(c)}">${icon(c.category)}<span>${mark(goods(c) || c.description || catLabel(c), words)}</span></span>
       <span class="c4">${mark([...new Set(c.purchases.map((p) => supplierName(p.supplier)))].join(', '), words)}</span>
-      <span class="c5">${people(c).map(badge)}</span><span class="c6">${closed ? d(CRM.closedOn(c)) : d(c.plannedOn)} ${c.plannedOn && !closed ? h`<small>${c.plannedTime}</small>` : ''}</span><span class="c7">${pill(c)}</span>
+      <span class="c5">${people(c).map(badge)}</span><span class="c6">${closed ? d(CRM.closedOn(c)) : d(c.plannedOn)} ${c.plannedOn && !closed ? h`<small>${c.plannedTime}</small>` : ''}</span><span class="c7">${pill(c)}${c.section === 'poptavka' && c.deposit && !c.cancelled ? h`<small class="dep">Záloha ${CRM.depositText(c)}</small>` : ''}</span>
       ${words.length ? h`<span class="found">${foundIn(c, words)}</span>` : ''}</a>`)}</div>`;
 }
 
@@ -340,7 +340,7 @@ const deliveryBtn = (c) => h`<button class="btn small" data-delivery="${c.id}">Z
 const WATCH_ACTS = {
   beznabidky: (c) => h`<button class="btn small" data-step-row="${c.id}" data-step-key="nabidka">Nabídka odeslaná</button>`,
   objednat: (c) => h`<button class="btn small" data-orders="${c.id}">Objednat</button>`,
-  zaloha: (c) => (CRM.depositState(c) === 'nova' ? h`<button class="btn small" data-deposit="${c.id}">Vystaveno</button>` : h`<button class="btn small" data-advance="${c.id}">Záloha zaplacena</button>`),
+  zaloha: (c) => (CRM.depositState(c) === 'nova' ? h`<button class="btn small" data-issue="${c.id}">Vystavit zálohu</button>` : h`<button class="btn small" data-advance="${c.id}">Záloha zaplacena</button>`),
   dodani: deliveryBtn, bezzbozi: deliveryBtn,
   termin: (c) => h`<button class="btn small" data-plan="${c.id}" data-install="${CRM.kindOf(c) === 'montaz' ? 1 : ''}">Naplánovat</button>`,
   fakturovat: (c) => h`<button class="btn small" data-step-row="${c.id}" data-step-key="fav">Vyfakturováno</button>`,
@@ -729,7 +729,7 @@ function openOrders(id, note = '', warn = false) {
     : h`${mail}<button type="button" class="btn small" ${attrs} data-date="${today()}">Objednáno bez e-mailu</button>`}</div>`;
   popup(h`<dialog id="okno" class="wide"><div class="stack"><h2>Objednat u dodavatele</h2>
     ${note ? h`<p class="${warn ? 'warnbox' : 'okbox'}" role="status">${note}</p>` : ''}
-    ${CRM.waitsDeposit(c) && CRM.toOrder(c) ? h`<p class="warnbox">Záloha ${kc(c.deposit.amount)} ještě ${CRM.depositState(c) === 'nova' ? 'není vystavená' : 'není zaplacená'}. Objednat můžete i tak. <button type="button" class="link" data-advance="${id}">Záloha zaplacena</button></p>` : ''}
+    ${CRM.waitsDeposit(c) && CRM.toOrder(c) ? h`<p class="warnbox">Záloha ${CRM.depositText(c)} ještě ${CRM.depositState(c) === 'nova' ? 'není vystavená' : 'není zaplacená'}. Objednat můžete i tak. <button type="button" class="link" data-advance="${id}">Záloha zaplacena</button></p>` : ''}
     ${c.items.length || c.purchases.length ? '' : h`<p class="warnbox">Zakázka zatím nemá žádný produkt, není co objednat. <a href="#/zamerit/${id}">Přidat výrobky a rozměry</a></p>`}
     ${free.length ? h`<form class="near" data-do="priradit" data-row="${id}"><b>Nejdřív vyberte dodavatele</b>${free.map((i) => h`<div class="nrow assign"><span><b>${i.name || CATEGORIES[i.category]}</b><small>${[i.width || i.height ? `${num(i.width)} × ${num(i.height)}` : 'bez rozměrů', `${i.qty} ks`, i.place].filter(Boolean).join(', ')}</small></span>${supplierField(c.purchases.length === 1 ? c.purchases[0].supplier : 0, { name: `sup${i.id}`, empty: 'Vyberte' })}</div>`)}
       <button class="btn primary">Uložit a pokračovat</button></form>` : ''}
@@ -1307,6 +1307,7 @@ function pageForm(section, c, prefill = {}) {
       <h2>Realizace</h2>
       <div class="grid2">${c ? '' : supplierField()}
         <div class="grid2 tight">${field({ zamereni: 'Termín zaměření', montaz: 'Termín montáže', servis: 'Termín servisu' }[c ? CRM.kindOf(c) : section === 'servis' ? 'servis' : 'zamereni'], 'plannedOn', v.plannedOn, 'type="date"')}${field('Čas', 'plannedTime', v.plannedTime, 'type="time"')}</div>${hoursField(v.plannedHours)}${payField(v.pay)}</div>
+      ${section === 'servis' ? '' : depositField(c)}
       ${crewField(v.users)}
       <details ${c && (c.contact || c.price !== null) ? 'open' : ''}><summary>Další údaje</summary><div class="grid2">
         ${field('Kontaktní osoba', 'contact', v.contact, 'maxlength="300"')}${field('Cena pro zákazníka (Kč)', 'price', v.price, 'inputmode="numeric"')}
@@ -1396,7 +1397,7 @@ function paymentsSum(c) {
   if (c.steps.zaplaceno) return [`zaplaceno ${d(c.steps.zaplaceno)}`, 'full'];
   const [paid, rest] = [CRM.paid(c), CRM.rest(c)];
   if (paid) return [`zaplaceno ${kc(paid)}${rest ? `, zbývá ${kc(rest)}` : ''}`, 'wait'];
-  if (CRM.depositState(c)) return [`záloha ${kc(c.deposit.amount)} ${CRM.depositState(c) === 'nova' ? 'není vystavená' : 'čeká na zaplacení'}`, 'wait'];
+  if (CRM.depositState(c)) return [`záloha ${CRM.depositText(c)} ${CRM.depositState(c) === 'nova' ? 'není vystavená' : 'čeká na zaplacení'}`, 'wait'];
   return [c.price === null ? 'zatím nic' : `cena ${kc(c.price)}, zatím nic nezaplaceno`, ''];
 }
 
@@ -1417,7 +1418,7 @@ function openPayments(id, pid = 0, advance = false) {
   popup(h`<dialog id="okno"><form data-do="zapsatplatbu" data-row="${id}" data-payment="${pid || ''}"><h2>${p ? 'Upravit platbu' : advance ? 'Záloha zaplacena' : 'Zapsat platbu'}</h2>
     ${p ? '' : h`<p class="paysum">${c.price === null ? '' : h`Cena <b>${kc(c.price)}</b>`}${c.payments.length ? h` Zaplaceno <b>${kc(CRM.paid(c))}</b>` : ''}${rest && c.payments.length ? h` Zbývá <b>${kc(rest)}</b>` : ''}</p>`}
     ${c.price === null && !p ? field('Cena zakázky v Kč (nepovinné, podle ní se pozná, kolik zbývá)', 'price', '', 'inputmode="numeric"') : ''}
-    <div class="grid2">${field('Kolik zaplatil (Kč)', 'amount', p?.amount ?? (CRM.waitsDeposit(c) ? c.deposit.amount - CRM.paid(c) : rest || ''), 'inputmode="numeric" required')}${field('Datum', 'on', p?.on ?? today(), 'type="date" required')}</div>
+    <div class="grid2">${field('Kolik zaplatil (Kč)', 'amount', p?.amount ?? (CRM.waitsDeposit(c) && CRM.depositAmount(c) ? CRM.depositAmount(c) - CRM.paid(c) : advance ? '' : rest || ''), 'inputmode="numeric" required')}${field('Datum', 'on', p?.on ?? today(), 'type="date" required')}</div>
     <fieldset class="pick"><legend>Jak</legend><div class="cats">${map(PAYS, (k, l) => h`<label><input type="radio" name="pay" value="${k}" required ${k === (p?.pay ?? (advance ? 'prevodem' : c.pay)) ? 'checked' : ''}><span>${l}</span></label>`)}</div></fieldset>
     ${field('Poznámka (nepovinné)', 'note', p?.note ?? (CRM.waitsDeposit(c) ? 'záloha' : ''), 'maxlength="200" placeholder="např. předem, doplatek"')}
     <div class="actions"><button class="btn primary">${p ? 'Uložit' : 'Zapsat platbu'}</button>${p ? h`<button type="button" class="btn danger" data-do="platbapryc" data-row="${id}" data-payment="${pid}">Smazat platbu</button>` : mailButton(c, 'Zapsat')}${closeBtn}</div></form>
@@ -1426,30 +1427,48 @@ function openPayments(id, pid = 0, advance = false) {
 }
 
 /** Záloha: částka nebo procento z ceny, číslo faktury z iDokladu a splatnost. */
-function openDeposit(id) {
+function openDeposit(id, issue = false) {
   const c = CRM.find(S, id);
   const x = c.deposit;
-  popup(h`<dialog id="okno"><form data-do="ulozitzalohu" data-row="${id}"><h2>${x ? 'Upravit zálohu' : 'Přidat zálohu'}</h2>
+  const percent = x ? x.percent : S.settings.deposit;
+  popup(h`<dialog id="okno"><form data-do="ulozitzalohu" data-row="${id}"><h2>${issue ? 'Vystavit zálohu' : x ? 'Upravit zálohu' : 'Přidat zálohu'}</h2>
     ${c.price === null ? field('Cena zakázky v Kč (nepovinné)', 'price', '', 'inputmode="numeric" data-percent') : h`<p class="paysum">Cena <b>${kc(c.price)}</b></p>`}
-    <div class="grid2">${field('Procento z ceny', 'percent', '', `inputmode="numeric" data-percent data-price="${c.price ?? ''}" placeholder="např. 50"`)}${field('Částka zálohy (Kč)', 'amount', x?.amount, 'inputmode="numeric" required')}</div>
+    <div class="grid2">${field('Procento z ceny', 'percent', percent, `inputmode="numeric" data-percent data-price="${c.price ?? ''}" placeholder="např. 50"`)}${field('Částka zálohy (Kč)', 'amount', CRM.depositAmount({ price: c.price, deposit: x ?? { percent } }), 'inputmode="numeric"')}</div>
     ${field('Číslo faktury z iDokladu (nepovinné)', 'no', x?.no, 'maxlength="60"')}
-    <div class="grid2">${field('Vystavená dne', 'issuedOn', x ? x.issuedOn : today(), 'type="date"')}${field('Splatnost', 'dueOn', x ? x.dueOn : today(S.settings.watch.splatnost), 'type="date"')}</div>
+    <div class="grid2">${field('Vystavená dne', 'issuedOn', x && !issue ? x.issuedOn : today(), 'type="date"')}${field('Splatnost', 'dueOn', x && !issue ? x.dueOn : today(S.settings.watch.splatnost), 'type="date"')}</div>
     <p class="hint">Fakturu vystavíte v iDokladu. Když ještě vystavená není, datum vystavení smažte a CRM ji připomene.</p>
     <div class="actions"><button class="btn primary">Uložit</button>${mailButton(c, 'Uložit')}${x ? h`<button type="button" class="btn danger" data-do="zrusitzalohu" data-row="${id}">Zrušit zálohu</button>` : ''}${closeBtn}</div></form></dialog>`, 'okno');
+}
+/** Na poptávce je záloha jen štítek, krok z ní bude až po převodu na zakázku. */
+const needsDeposit = (c) => (c.section === 'poptavka' && c.deposit && !c.cancelled ? h`<span class="pill part">Potřeba záloha ${CRM.depositText(c)}</span>` : '');
+/** Výše zálohy v procentech nebo korunách, nepovinná. Nová se předvyplní obvyklým procentem z Nastavení. */
+const depositSum = (x) => h`<div class="depsum"><input name="depositsum" inputmode="numeric" value="${x ? x.percent ?? x.amount : S.settings.deposit}" placeholder="kolik (nepovinné)" aria-label="Výše zálohy, nepovinné"><select name="depositunit" aria-label="Jednotka zálohy">${options([['percent', '% z ceny'], ['amount', 'Kč']], x?.amount ? 'amount' : 'percent')}</select></div>`;
+const depositFrom = (f) => ({ amount: null, percent: null, [text(f, 'depositunit')]: whole(f, 'depositsum', 'Výše zálohy') });
+/** Potřeba zálohy ve formuláři záznamu. Vystavená nebo zaplacená se upravuje v Platbách. */
+function depositField(c) {
+  const x = c?.deposit;
+  if (x && (x.issuedOn || CRM.depositState(c) === 'zaplacena')) return h`<p class="hint needdep">Záloha ${CRM.depositText(c)} už je ${CRM.depositState(c) === 'zaplacena' ? 'zaplacená' : 'vystavená'}. Upravíte ji v zakázce v části Platby.</p>`;
+  return h`<div class="needdep"><input type="hidden" name="depositform" value="1"><label class="tickbox"><input type="checkbox" name="deposit" ${x ? 'checked' : ''}> Potřeba záloha</label>${depositSum(x)}</div>`;
+}
+/** Převod poptávky, která o záloze nic neříká: zeptá se, ať má zakázka krok Záloha hned od začátku. */
+function askDeposit(c, target) {
+  popup(h`<dialog id="okno"><form data-do="prevestzaloha" data-target="${target}"><h2>Bude potřeba záloha?</h2><p>${SECTIONS[target].one} pro <b>${c.customer}</b>. Výši můžete nechat prázdnou a doplnit později.</p>
+    ${depositSum(null)}
+    <div class="actions"><button class="btn primary">Ano, se zálohou</button><button type="button" class="btn" data-do="prevest" data-target="${target}" data-nodeposit="1">Ne, bez zálohy</button>${closeBtn}</div></form></dialog>`, 'okno');
 }
 const DEPOSIT = { nova: ['Vystavit', 'part'], vystavena: ['Čeká na zaplacení', 'part'], zaplacena: ['Zaplaceno', 'done'] };
 function depositLine(c) {
   const state = CRM.depositState(c);
   if (!state) return '';
-  return h`<div class="deposit"><div class="line"><div><b>Záloha ${kc(c.deposit.amount)}</b><small>${[c.deposit.no && `faktura ${c.deposit.no}`, c.deposit.dueOn && state !== 'zaplacena' && `splatná ${d(c.deposit.dueOn)}`].filter(Boolean).join(', ')}</small></div><button class="link" data-deposit="${c.id}">Upravit</button></div>
-    ${state === 'zaplacena' ? h`<span class="pill done">Zaplacená</span>` : h`<span class="pill part">${DEPOSIT[state][0]}</span><button class="btn small primary" data-advance="${c.id}">Záloha zaplacena</button>`}</div>`;
+  return h`<div class="deposit"><div class="line"><div><b>Záloha ${CRM.depositText(c)}</b><small>${[c.deposit.no && `faktura ${c.deposit.no}`, !CRM.depositText(c) && 'výše zatím neurčená', c.deposit.dueOn && state !== 'zaplacena' && `splatná ${d(c.deposit.dueOn)}`].filter(Boolean).join(', ')}</small></div><button class="link" data-deposit="${c.id}">Upravit</button></div>
+    ${state === 'zaplacena' ? h`<span class="pill done">Zaplacená</span>` : h`<span class="pill part">${DEPOSIT[state][0]}</span>${state === 'nova' ? h`<button class="btn small primary" data-issue="${c.id}">Vystavit zálohu</button>` : ''}<button class="btn small ${state === 'nova' ? '' : 'primary'}" data-advance="${c.id}">Záloha zaplacena</button>`}</div>`;
 }
 /** Krok zálohy na ose, jen u zakázek, které ji mají. */
 function depositStep(c) {
   const state = CRM.depositState(c);
   if (!state) return '';
   const done = state === 'zaplacena';
-  return h`<li class="${done ? 'on' : 'part'}"><button ${done || state === 'nova' ? h`data-deposit="${c.id}"` : h`data-advance="${c.id}"`} ${c.cancelled ? 'disabled' : ''} title="Záloha ${kc(c.deposit.amount)}"><b>${done ? icon('check') : ''}Záloha</b><small>${done ? d(CRM.depositPaidOn(c)) : state === 'nova' ? 'Vystavit' : c.deposit.dueOn ? `Do ${Number(c.deposit.dueOn.slice(8))}. ${Number(c.deposit.dueOn.slice(5, 7))}.` : 'Čeká'}</small></button></li>`;
+  return h`<li class="${done ? 'on' : 'part'}"><button ${done ? h`data-deposit="${c.id}"` : state === 'nova' ? h`data-issue="${c.id}"` : h`data-advance="${c.id}"`} ${c.cancelled ? 'disabled' : ''} title="Záloha ${CRM.depositText(c)}"><b>${done ? icon('check') : ''}Záloha</b><small>${done ? d(CRM.depositPaidOn(c)) : state === 'nova' ? 'Vystavit' : c.deposit.dueOn ? `Do ${Number(c.deposit.dueOn.slice(8))}. ${Number(c.deposit.dueOn.slice(5, 7))}.` : 'Čeká'}</small></button></li>`;
 }
 
 /** Ukazatel servisu. Díl se ukáže, jen když se na něj čeká. */
@@ -1512,6 +1531,7 @@ function pageDetail(c) {
     else if (CRM.waitsPart(c)) actions.push(h`<button class="btn" data-delivery="${c.id}">Díl dorazil</button>`, solve);
     else actions.push(solve, h`<button class="btn" data-part="${c.id}">Čeká na díl</button>`);
   } else if (!c.cancelled) {
+    if (CRM.depositDue(c) && !c.steps.objednano) actions.push(h`<button class="btn" data-issue="${c.id}">Vystavit zálohu</button>`);
     if (next === 'objednano' && CRM.depositState(c) === 'vystavena') actions.push(h`<button class="btn" data-advance="${c.id}">${icon('check')}Záloha zaplacena</button>`);
     if (next !== 'objednano' && CRM.toOrder(c)) actions.push(h`<button class="btn" data-orders="${c.id}">${icon('mail')}Objednat zbývající</button>`);
     if (next) actions.push(h`<button class="btn" ${stepOpener(c, next)}>${next === 'objednano' ? h`${icon('mail')}Objednat u dodavatele` : next === 'zaplaceno' ? 'Zapsat platbu' : next === 'termin' ? h`${icon('kalendar')}Naplánovat montáž` : next === 'fap' ? 'Přišla faktura dodavatele' : h`${icon('check')}${steps[next]}`}</button>`);
@@ -1519,7 +1539,7 @@ function pageDetail(c) {
   const mainBtn = actions.length ? raw(actions[0].s.replace('class="btn"', 'class="btn primary"')) : '';
   return [closed ? 'vyrizene' : c.section, h`<header class="casehead"><div class="ch-top"><div>
       <p class="crumb">${closed ? h`<a href="${listHref('vyrizene')}">Vyřízené</a> / ` : ''}<a href="${listHref(SECTIONS[c.section].path)}">${SECTIONS[c.section].label}</a> / <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
-      <h1>${c.customer}</h1><p class="meta">${pill(c)}<span>${icon(c.category)}${catLabel(c)}</span>${c.claim ? h`<span class="pill part">Reklamace</span>` : ''}</p></div>
+      <h1>${c.customer}</h1><p class="meta">${pill(c)}<span>${icon(c.category)}${catLabel(c)}</span>${c.claim ? h`<span class="pill part">Reklamace</span>` : ''}${needsDeposit(c)}</p></div>
     <div class="actions">${mainBtn}<button class="btn" data-open="dalsi">Další</button>${complainBtn}</div></div>
     ${repair ? h`<ol class="flow repair">${serviceFlow(c)}</ol>`
     : h`<ol class="flow">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}</ol>`}</header>
@@ -1588,6 +1608,8 @@ function pageSettings() {
         <label class="tickbox"><input type="checkbox" name="yearly" ${yearly ? 'checked' : ''}> Zakázky číslovat každý rok znovu od 1</label><button class="btn">Uložit</button></form></section>
     <section class="card"><div class="cardhead"><h2>Co se zaměřuje</h2><button class="btn" data-open="formular-novy">${icon('plus')}Přidat</button></div><p class="hint">Údaje, které CRM při zaměření u výrobku vyžaduje. Šířka a výška jsou povinné vždy.</p>
       ${S.settings.forms.map((x) => h`<div class="line"><div><b>${x.name}</b><small>${CRM.parseFields(x.fields).map((y) => y.label).join(', ')}</small></div><button class="link" data-open="formular-${x.id}">Upravit</button></div>${formDlg(x)}`)}${formDlg()}</section>
+    <section class="card"><h2>Zálohy</h2><p>Obvyklá výše zálohy se předvyplní, kdykoli zálohu přidáte. U každé zakázky ji můžete změnit.</p>
+      <form data-do="obvyklazaloha"><div class="grid2">${field('Obvyklá záloha v % z ceny', 'deposit', S.settings.deposit, 'inputmode="numeric" placeholder="např. 50"')}</div><button class="btn">Uložit</button></form></section>
     <section class="card"><h2>Hlídání a kalendář</h2><p>Po kolika dnech se má záznam objevit v přehledu pod „Nezapomeňte“.</p>
       <form data-do="hlidani"><div class="grid2">${[['ozvat', 'Poptávka bez odezvy'], ['beznabidky', 'Kontaktováno, chybí nabídka'], ['nabidka', 'Nabídka bez odpovědi'], ['objednat', 'Zaměřeno, neobjednáno'], ['dodani', 'Objednané zboží nedorazilo'], ['termin', 'Připraveno, chybí termín'], ['fakturovat', 'Hotovo, nevyfakturováno'], ['reklamace', 'Dodavatel neodpověděl na reklamaci'], ['splatnost', 'Splatnost faktury']].map(([k, l]) => field(l, k, S.settings.watch[k], 'inputmode="numeric" required'))}</div>
         <label class="f"><span>Obvyklá délka jedné zakázky (podle ní se hlídají kolize v kalendáři)</span><select name="hours">${options([0.5, 1, 1.5, 2, 3, 4].map((n) => [n, `${String(n).replace('.', ',')} h`]), S.settings.hours)}</select></label><button class="btn">Uložit</button></form></section>
@@ -1803,6 +1825,11 @@ const ACTIONS = {
       const saved = CRM.saveCase(s, id, el.dataset.section, data, text(f, 'number'));
       const sup = id ? 0 : supplierFrom(s, f);
       CRM.ensurePurchase(s, saved, sup);
+      if (f.has('depositform')) {
+        const old = saved.deposit;
+        const want = f.has('deposit') ? depositFrom(f) : null;
+        if (want ? !old || (old.amount ?? null) !== want.amount || (old.percent ?? null) !== want.percent : old) CRM.setDeposit(s, saved, want && { ...want, no: old?.no, dueOn: old?.dueOn });
+      }
       for (const [it, pics, g] of products) {
         const item = { id: CRM.newId(s), ...it, supplier: 0, form: 0, params: {} };
         saved.items.push(item);
@@ -1817,8 +1844,21 @@ const ACTIONS = {
     return null;
   },
   async prevest(el) {
-    const c = await onCase((s, x) => CRM.convert(s, x.id, el.dataset.target));
+    const { target, nodeposit } = el.dataset;
+    const now = CRM.find(S, caseId());
+    if (now.section === 'poptavka' && target !== 'servis' && !now.deposit && !nodeposit) {
+      el.closest('dialog').close();
+      askDeposit(now, target);
+      return null;
+    }
+    const c = await onCase((s, x) => CRM.convert(s, x.id, target));
+    document.getElementById('okno')?.close();
     return `Převedeno. Nové číslo je ${CRM.numberOf(c)}.`;
+  },
+  async prevestzaloha(el, f) {
+    const c = await onCase((s, x) => { CRM.convert(s, x.id, el.dataset.target); CRM.setDeposit(s, x, depositFrom(f)); return x; });
+    el.closest('dialog').close();
+    return `Převedeno se zálohou. Nové číslo je ${CRM.numberOf(c)}.`;
   },
   async krok(el, f) {
     const step = el.dataset.step;
@@ -2011,11 +2051,11 @@ const ACTIONS = {
     await change((s) => {
       const c = CRM.find(s, id);
       if (f.has('price')) { c.price = whole(f, 'price', 'Cena zakázky'); CRM.syncPaid(c); }
-      CRM.setDeposit(s, c, { amount: whole(f, 'amount', 'Částka zálohy'), no: text(f, 'no'), issuedOn: text(f, 'issuedOn'), dueOn: text(f, 'dueOn') });
+      CRM.setDeposit(s, c, { amount: whole(f, 'amount', 'Částka zálohy'), percent: whole(f, 'percent', 'Procento z ceny'), no: text(f, 'no'), issuedOn: text(f, 'issuedOn'), dueOn: text(f, 'dueOn') });
     });
     el.closest('dialog').close();
     if (f.get('mail')) after = () => openMail(id, 'zaloha');
-    return `Záloha ${kc(CRM.find(S, id).deposit.amount)} je uložená.`;
+    return `Záloha ${CRM.depositText(CRM.find(S, id))} je uložená.`.replace('  ', ' ');
   },
   tisk(el, f) {
     const html = printSheets(text(f, 'day') || today(), text(f, 'kind'), text(f, 'who'));
@@ -2226,6 +2266,12 @@ const ACTIONS = {
     pendingFlash = 'Uloženo.';
     go(customerHref(customerOf(CRM.find(S, first)).key));
     return null;
+  },
+  async obvyklazaloha(el, f) {
+    const percent = whole(f, 'deposit', 'Obvyklá záloha');
+    if (percent > 100) throw new UserError('Procento zálohy může být nejvýš 100.');
+    await change((s) => { s.settings.deposit = percent || null; });
+    return 'Uloženo.';
   },
   async hlidani(el, f) {
     const days = {};
@@ -2472,7 +2518,7 @@ document.addEventListener('click', (ev) => {
     openPrint(printer.dataset.print, printer.dataset.kind, printer.dataset.who);
     return;
   }
-  for (const [key, open] of [['delivery', openDelivery], ['storno', openStorno], ['part', openPart], ['solve', openSolve], ['payments', openPayments], ['advance', (id) => openPayments(id, 0, true)], ['deposit', openDeposit], ['away', () => openAway()]]) {
+  for (const [key, open] of [['delivery', openDelivery], ['storno', openStorno], ['part', openPart], ['solve', openSolve], ['payments', openPayments], ['advance', (id) => openPayments(id, 0, true)], ['deposit', openDeposit], ['issue', (id) => openDeposit(id, true)], ['away', () => openAway()]]) {
     const el = t.closest(`[data-${key}]`);
     if (el) {
       open(Number(el.dataset[key]));

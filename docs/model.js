@@ -117,26 +117,40 @@
   const rest = (c) => (c.free || c.steps.zaplaceno ? 0 : c.price === null ? null : Math.max(0, c.price - paid(c)));
   const covered = (c) => Boolean(c.payments.length) && c.price !== null && paid(c) >= c.price;
   const partPaid = (c) => !c.free && !c.steps.zaplaceno && c.payments.length > 0 && !covered(c);
-  /* Záloha: { amount, no, issuedOn, dueOn }. Faktura se vystavuje v iDokladu. Zaplacená je, jakmile platby pokryjí její částku. */
+  /* Záloha: { amount, percent, no, issuedOn, dueOn }. Dokud není vystavená, může mít jen procento z ceny nebo výši ještě neurčenou.
+     Faktura se vystavuje v iDokladu. Zaplacená je, jakmile platby pokryjí její částku, bez částky první platbou. Na poptávce je to jen poznámka předem. */
+  const depositAmount = (c) => c.deposit?.amount ?? (c.deposit?.percent && c.price ? Math.round((c.price * c.deposit.percent) / 100) : null);
+  const depositLabel = (x, sum = x.amount) => [x.percent ? `${x.percent} %` : '', sum ? (x.percent ? `(${kc(sum)})` : kc(sum)) : ''].filter(Boolean).join(' ');
+  /** „50 % (5 000 Kč)“, „5 000 Kč“, nebo prázdné, když výše ještě není známá. */
+  const depositText = (c) => (c.deposit ? depositLabel(c.deposit, depositAmount(c)) : '');
+  const depositPaid = (c, sum) => sum > 0 && sum >= (depositAmount(c) ?? 0);
   /** '' = bez zálohy, nova = ještě nevystavená, vystavena, zaplacena. */
-  const depositState = (c) => (!c.deposit || c.section === 'poptavka' || c.section === 'servis' ? '' : c.steps.zaplaceno || paid(c) >= c.deposit.amount ? 'zaplacena' : c.free ? '' : c.deposit.issuedOn ? 'vystavena' : 'nova');
+  const depositState = (c) => (!c.deposit || c.section === 'poptavka' || c.section === 'servis' ? '' : c.steps.zaplaceno || depositPaid(c, paid(c)) ? 'zaplacena' : c.free ? '' : c.deposit.issuedOn ? 'vystavena' : 'nova');
+  /** Je co vystavit: výše je známá, nebo už je zaměřeno a měla by být. */
+  const depositDue = (c) => depositState(c) === 'nova' && (depositAmount(c) !== null || Boolean(c.steps.zamereno));
   const waitsDeposit = (c) => !c.cancelled && ['nova', 'vystavena'].includes(depositState(c));
   function depositPaidOn(c) {
     let sum = 0;
-    return c.payments.find((p) => { sum += p.amount; return sum >= c.deposit.amount; })?.on ?? c.steps.zaplaceno ?? '';
+    return c.payments.find((p) => { sum += p.amount; return depositPaid(c, sum); })?.on ?? c.steps.zaplaceno ?? '';
   }
   /** Zapíše zálohu, prázdná data ji zruší. Už zapsané platby zůstanou. */
   function setDeposit(s, c, data) {
     if (!data) {
-      log(s, c, `Zrušena záloha ${kc(c.deposit.amount)}`);
+      log(s, c, `Zrušena záloha ${depositText(c)}`.trim());
       c.deposit = null;
       return;
     }
-    if (!(data.amount > 0)) throw new UserError('Napište částku zálohy, nebo procento z ceny.');
-    if (c.price !== null && data.amount > c.price) throw new UserError('Záloha je vyšší než cena zakázky.');
+    const byPrice = data.percent && c.price ? Math.round((c.price * data.percent) / 100) : null;
+    const sum = data.amount ?? byPrice;
+    if (data.percent > 100) throw new UserError('Procento zálohy může být nejvýš 100.');
+    if (sum === 0 || (sum === null && data.percent === 0)) throw new UserError('Záloha nemůže být nula.');
+    if (data.issuedOn && sum === null) throw new UserError('U vystavené zálohy napište částku. Když ještě vystavená není, smažte datum vystavení.');
+    if (c.price !== null && sum > c.price) throw new UserError('Záloha je vyšší než cena zakázky.');
     const old = c.deposit;
-    c.deposit = { amount: data.amount, no: data.no ?? '', issuedOn: data.issuedOn ?? '', dueOn: data.dueOn ?? '' };
-    log(s, c, `${old ? 'Upravena záloha' : 'Záloha'} ${kc(data.amount)}${data.no ? `, faktura ${data.no}` : ''}${data.issuedOn ? `, vystavená ${d(data.issuedOn)}` : ', zatím nevystavená'}${data.dueOn ? `, splatná ${d(data.dueOn)}` : ''}`);
+    // Procento platí, dokud se nevystaví faktura, a mění se s cenou. Ručně přepsaná částka má přednost.
+    const percent = data.percent && !data.issuedOn && (data.amount == null || data.amount === byPrice) ? data.percent : null;
+    c.deposit = { amount: percent ? null : sum, percent, no: data.no ?? '', issuedOn: data.issuedOn ?? '', dueOn: data.dueOn ?? '' };
+    log(s, c, `${old ? 'Upravena záloha' : c.section === 'poptavka' ? 'Potřeba záloha' : 'Záloha'} ${depositText(c) || '(výše zatím neurčená)'}${data.no ? `, faktura ${data.no}` : ''}${data.issuedOn ? `, vystavená ${d(data.issuedOn)}` : c.section === 'poptavka' ? '' : ', zatím nevystavená'}${data.dueOn ? `, splatná ${d(data.dueOn)}` : ''}`);
   }
   function syncPaid(c) {
     if (c.section === 'poptavka') return;
@@ -332,7 +346,7 @@
       for (const k of new Set([...Object.keys(was.params ?? {}), ...Object.keys(i.params ?? {})])) put(`${name}, ${k.toLowerCase()}`, was.params?.[k], i.params?.[k]);
       put(`${name}, dodavatel`, supplier(was.supplier), supplier(i.supplier));
     }
-    if (a.deposit && b.deposit) for (const [label, show] of [['částka', (x) => kc(x.amount)], ['číslo faktury', (x) => x.no], ['vystavená', (x) => d(x.issuedOn)], ['splatnost', (x) => d(x.dueOn)]]) put(`Záloha, ${label}`, show(a.deposit), show(b.deposit));
+    if (a.deposit && b.deposit) for (const [label, show] of [['výše', (x) => depositLabel(x) || 'neurčená'], ['číslo faktury', (x) => x.no], ['vystavená', (x) => d(x.issuedOn)], ['splatnost', (x) => d(x.dueOn)]]) put(`Záloha, ${label}`, show(a.deposit), show(b.deposit));
     for (const p of b.payments) {
       const was = a.payments.find((x) => x.id === p.id);
       if (was) for (const [label, show] of [['částka', (x) => kc(x.amount)], ['datum', (x) => d(x.on)], ['způsob', (x) => PAYS[x.pay]], ['poznámka', (x) => x.note]]) put(`Platba, ${label}`, show(was), show(p));
@@ -804,7 +818,7 @@
     for (const [k, label] of [['objednano', 'Objednáno'], ['fap', 'Faktury'], ['dorazilo', 'Zboží']]) {
       if (partial(c, k) && keys.indexOf(last) <= keys.indexOf(k)) return [`${label} ${partial(c, k)}${early}`, 'part'];
     }
-    if (waitsDeposit(c) && !c.steps.objednano && keys.indexOf(last) <= keys.indexOf('zamereno')) return [depositState(c) === 'nova' ? 'Vystavit zálohu' : 'Čeká na zálohu', 'part'];
+    if (waitsDeposit(c) && (depositState(c) !== 'nova' || depositDue(c)) && !c.steps.objednano && keys.indexOf(last) <= keys.indexOf('zamereno')) return [depositState(c) === 'nova' ? 'Vystavit zálohu' : 'Čeká na zálohu', 'part'];
     if (!last) return early ? ['Zaplaceno předem', 'run'] : ['Nové', 'new'];
     if (c.steps.montaz && partPaid(c)) return ['Částečně zaplaceno', 'part'];
     if (last === 'termin') return [`Montáž ${d(c.steps.termin)}${early}`, 'plan'];
@@ -1049,7 +1063,7 @@
       }
       if (!planDone(c)) {
         const advance = depositState(c);
-        if (advance === 'nova') add('zaloha', c.receivedOn, 'Záloha ještě není vystavená');
+        if (depositDue(c)) add('zaloha', c.receivedOn, 'Záloha ještě není vystavená');
         else if (advance === 'vystavena' && c.deposit.dueOn && c.deposit.dueOn < now) add('zaloha', c.deposit.dueOn, `Záloha po splatnosti ${d(c.deposit.dueOn)}`);
         if (!advance.startsWith('v') && !c.again && toOrder(c) && passed(c.part?.on ?? c.steps.zamereno, days.objednat)) add('objednat', c.part?.on ?? c.steps.zamereno, c.part ? 'Díl ještě není objednaný' : partial(c, 'objednano') ? 'Zbývá objednat u dalšího dodavatele' : 'Zaměřeno, ale neobjednáno');
         if (!c.steps.dorazilo) {
@@ -1124,7 +1138,7 @@
     const v = {
       produkty: goods(c) || CATEGORIES[c.category].toLowerCase(), cislo: numberOf(c), zakaznik: c.customer, den: d(c.plannedOn), cas: c.plannedTime,
       termin: day && day + (c.plannedTime ? ` v ${c.plannedTime}` : ''), adresa: c.address, monteri: c.users.map((id) => s.users.find((u) => u.id === id)?.name).filter(Boolean).join(', '),
-      zaloha: c.deposit ? kc(c.deposit.amount) : '', zaloha_cislo: c.deposit?.no ?? '', zaloha_splatnost: c.deposit ? d(c.deposit.dueOn) : '',
+      zaloha: depositAmount(c) ? kc(depositAmount(c)) : '', zaloha_cislo: c.deposit?.no ?? '', zaloha_splatnost: c.deposit?.dueOn ? d(c.deposit.dueOn) : '',
       cena: c.price === null ? '' : kc(c.price), zbyva: partPaid(c) && rest(c) ? kc(rest(c)) : '', platba: c.payments.length ? kc(c.payments.at(-1).amount) : '', faktura: c.invoiceNo, splatnost: d(invoiceDue(s, c)), podpis: s.settings.signature,
       // Víc reklamovaných kusů: závada je přímo u každého z nich a řádek s {vada} se vynechá.
       vada: claims.length === 1 ? claims[0].text : '', faktura_dodavatele: invoices.length === 1 ? invoices[0] : '',
@@ -1413,6 +1427,9 @@
     const waiting = jobs.filter((c) => c.steps.zamereno && !c.steps.objednano && !c.steps.montaz);
     advance(waiting[0], -3, 11, 'ZAL20260012');
     advance(waiting[1], -18, -4, 'ZAL20260010');
+    // Potřeba zálohy zapsaná už u poptávky, a zakázka, kde se má teprve vystavit.
+    fresh.filter((c) => c.section === 'poptavka' && !c.cancelled).slice(0, 2).forEach((c, i) => setDeposit(s, c, { percent: i ? null : 50 }));
+    if (waiting[2]) setDeposit(s, waiting[2], { percent: 50 });
     // Starší hotová vrata mají roční servis, dvěma se blíží.
     fresh.filter((c) => c.category === 'vrata' && c.steps.dokonceno).forEach((c, i) => Object.assign(c, { serviceEvery: 12, serviceOn: [today(-4), today(12)][i] ?? '' }));
     for (const [section, goods, age, why] of [['poptavka', G[4], 12, 'Vybral jinou firmu'], ['poptavka', G[2], 20, 'Cena: dostal levnější nabídku'], ['poptavka', G[6], 26, 'Cena'], ['poptavka', G[0], 9, 'Termín: chtěl to do týdne'], ['zakazka', G[1], 5, 'Rozmyslel si to'], ['zakazka', G[4], 8, 'Rozmyslel si to']]) {
@@ -1460,7 +1477,7 @@
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,

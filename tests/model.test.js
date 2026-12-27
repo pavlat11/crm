@@ -659,7 +659,7 @@ test('záloha', () => {
   c.items.push({ id: 900, category: 'vnitrni', subtype: '', name: 'Plisé', place: '', width: 900, height: 1400, qty: 1, note: '', supplier: s.suppliers[0].id, form: 0, params: {} });
   M.syncPurchases(s, c);
   eq([M.depositState(c), M.waitsDeposit(c), kinds()], ['', false, ['objednat']]);
-  throws(() => M.setDeposit(s, c, { amount: null }), M.UserError);
+  throws(() => M.setDeposit(s, c, { amount: null, issuedOn: M.today() }), M.UserError);
   throws(() => M.setDeposit(s, c, { amount: 20000 }), M.UserError);
   M.setDeposit(s, c, { amount: 5000 });
   eq([M.depositState(c), M.status(c)[0], kinds().includes('zaloha')], ['nova', 'Vystavit zálohu', true]);
@@ -677,4 +677,27 @@ test('záloha', () => {
   eq(M.depositState(c), 'vystavena');
   M.setDeposit(s, c, null);
   eq([M.depositState(c), c.deposit], ['', null]);
+});
+
+test('potřeba zálohy z poptávky', () => {
+  const s = M.emptyState();
+  const c = make(s, 'poptavka', { price: null, receivedOn: M.today(-3) });
+  M.setDeposit(s, c, { percent: 50 });
+  eq([M.depositState(c), M.depositText(c), M.watch(s).some((w) => w.kind === 'zaloha')], ['', '50 %', false]);
+  M.convert(s, c.id, 'zakazka');
+  // Bez částky a před zaměřením není co vystavovat, potom už ano.
+  eq([M.depositState(c), M.depositDue(c), M.status(c)[0]], ['nova', false, 'Nové']);
+  M.setStep(s, c, 'zamereno', M.today());
+  eq([M.depositDue(c), M.status(c)[0]], [true, 'Vystavit zálohu']);
+  c.price = 9000;
+  eq([M.depositAmount(c), M.depositText(c).replace(/\s/g, ' ')], [4500, '50 % (4 500 Kč)']);
+  // Vystavením se částka zafixuje, pozdější změna ceny ji nemění.
+  M.setDeposit(s, c, { amount: 4500, percent: 50, issuedOn: M.today(), dueOn: M.today(14) });
+  c.price = 12000;
+  eq([M.depositAmount(c), M.depositState(c)], [4500, 'vystavena']);
+  // Bez známé výše stačí jakákoli platba, bez platby zaplacená není.
+  M.setDeposit(s, c, {});
+  eq([M.depositText(c), M.depositState(c)], ['', 'nova']);
+  M.setPayment(s, c, { on: M.today(), amount: 2000, pay: 'hotove', note: '' });
+  eq([M.depositState(c), M.depositPaidOn(c)], ['zaplacena', M.today()]);
 });
