@@ -448,11 +448,14 @@ const stepName = (c, k) => STEPS[c.section][k] ?? 'Faktura vystavena';
 const statesOf = (section) => (section === 'servis' ? CRM.SERVICE : { '': 'Nové', ...STEPS[section] });
 const KIND_MAIL = { zamereni: 'zamereni', montaz: 'termin', servis: 'servis' };
 
+/** Proč se záznam nedá v kalendáři přesunout. Prázdné, když to jde. */
+const lockedWhy = (c) => (!CRM.planDone(c) ? '' : c.unfinished ? 'Tahle návštěva už proběhla, zůstává v kalendáři jako záznam.' : `${c.customer}: práce je hotová, termín už se nemění. Kdyby hotová nebyla, vraťte krok zpět v detailu.`);
+const dragBits = (c, from) => h`data-from="${from}" data-place="${CRM.place(c)}" draggable="true" ${lockedWhy(c) ? h`data-locked="${lockedWhy(c)}"` : ''}`;
 function calEvent(c, from) {
   const kind = CRM.kindOf(c);
   const done = CRM.planDone(c);
   const bad = troubles(c, from); // v řádku montéra jen jeho volno
-  return h`<a class="ev k-${kind} ${done ? 'done' : ''} ${CRM.clashes(S, c).length ? 'clash' : ''} ${bad.length ? 'trouble' : ''}" href="#/z/${c.id}" data-plan="${c.id}" data-visit="${c.visit || ''}" data-from="${from}" data-place="${CRM.place(c)}" draggable="${!done}" title="${KINDS[kind]}: ${c.customer}, ${goods(c) || c.description}${c.unfinished ? ', nedokončeno' : ''}${bad.map((t) => `. ${t}`).join('')}">
+  return h`<a class="ev k-${kind} ${done ? 'done' : ''} ${CRM.clashes(S, c).length ? 'clash' : ''} ${bad.length ? 'trouble' : ''}" href="#/z/${c.id}" data-plan="${c.id}" data-visit="${c.visit || ''}" ${dragBits(c, from)} title="${KINDS[kind]}: ${c.customer}, ${goods(c) || c.description}${c.unfinished ? ', nedokončeno' : ''}${bad.map((t) => `. ${t}`).join('')}">
     <span><b>${c.plannedTime || KINDS[kind]}</b>${c.plannedTime ? h`<small>${KINDS[kind]}</small>` : ''}</span><strong>${c.customer}</strong><span class="evcrew">${people(c).map(badge)}</span><small class="where">${[town(c), goods(c)].filter(Boolean).join(', ')}</small>${bad.length ? h`<small class="evbad">${CRM.awayCrew(S, c).some(([u]) => !from || u.id === from) ? 'Má volno' : 'Chybí zboží'}</small>` : ''}</a>`;
 }
 const CAL_VIEWS = { den: 'Den', tyden: 'Týden', dva: '14 dní', mesic: 'Měsíc' };
@@ -477,22 +480,22 @@ function calFilter() {
 const HOUR = 60; // výška jedné hodiny na ose v pixelech
 const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-/** Den po hodinách. columns: [montér nebo null, jeho termíny]. mine = osa v Můj den: jen hodiny, kdy se pracuje, a kliknutí otevře kartu zakázky. */
-function timeline(day, columns, mine = false) {
+/** Den po hodinách. columns: [montér nebo null, jeho termíny]. Záznam jde přetáhnout na jinou hodinu i k jinému montérovi. */
+function timeline(day, columns) {
   const spans = columns.map(([u, list]) => [u, list.filter((c) => c.plannedTime).map((c) => {
     const from = minutes(c.plannedTime);
     return { c, from, to: Math.min(1440, from + Math.round((c.plannedHours || S.settings.hours) * 60)) };
   }).sort((a, b) => a.from - b.from), list.filter((c) => !c.plannedTime)]);
   const all = spans.flatMap(([, list]) => list);
-  const [low, high] = mine ? [1440, 0] : [420, 1020]; // v kalendáři aspoň od 7 do 17
+  const [low, high] = [420, 1020]; // aspoň od 7 do 17
   const start = Math.floor(Math.min(low, ...all.map((x) => x.from)) / 60) * 60;
   const end = Math.ceil(Math.max(high, ...all.map((x) => x.to)) / 60) * 60;
   const y = (m) => `${(m - start) / 60 * HOUR}px`;
   const wide = columns.length === 1;
   const now = new Date().getHours() * 60 + new Date().getMinutes();
-  const event = ({ c, from, to, lane, lanes }) => {
+  const event = (u) => ({ c, from, to, lane, lanes }) => {
     const bad = troubles(c);
-    return h`<a class="ev te k-${CRM.kindOf(c)} ${CRM.planDone(c) ? 'done' : ''} ${CRM.clashes(S, c).length ? 'clash' : ''} ${to - from < 45 ? 'low' : ''}" style="top:${y(from)};height:${(to - from) / 60 * HOUR - 2}px;left:${lane / lanes * 100}%;width:${100 / lanes}%" href="#/z/${c.id}" ${mine ? h`data-jump="${c.id}"` : h`data-plan="${c.id}" data-visit="${c.visit || ''}"`}
+    return h`<a class="ev te k-${CRM.kindOf(c)} ${CRM.planDone(c) ? 'done' : ''} ${CRM.clashes(S, c).length ? 'clash' : ''} ${to - from < 45 ? 'low' : ''}" style="top:${y(from)};height:${(to - from) / 60 * HOUR - 2}px;left:${lane / lanes * 100}%;width:${100 / lanes}%" href="#/z/${c.id}" data-plan="${c.id}" data-visit="${c.visit || ''}" ${dragBits(c, u?.id ?? 0)}
       title="${clock(from)} až ${clock(to)}, ${KINDS[CRM.kindOf(c)]}: ${c.customer}, ${c.address}${bad.map((t) => `. ${t}`).join('')}"><span><b>${clock(from)}–${clock(to % 1440)}</b><small>${KINDS[CRM.kindOf(c)]}</small></span><strong>${c.customer}</strong><small class="where">${wide ? c.address : town(c)}</small>${bad.length ? h`<small class="evbad">${bad[0]}</small>` : ''}</a>`;
   };
   const column = ([u, list]) => {
@@ -516,16 +519,16 @@ function timeline(day, columns, mine = false) {
       last = Math.max(last, x.to);
     }
     close();
-    return h`<div class="tcol ${u || list.length ? '' : 'idle'}" style="height:${y(end)}">${gaps.map(([a, b]) => h`<span class="tgap" style="top:${y(a)};height:${y(start + b - a)}">volno ${hrs((b - a) / 60)}</span>`)}${list.map(event)}</div>`;
+    return h`<div class="tcol ${u || list.length ? '' : 'idle'}" data-day="${day}" data-user="${u?.id ?? 0}" data-start="${start}" data-end="${end}" style="height:${y(end)}">${gaps.map(([a, b]) => h`<span class="tgap" style="top:${y(a)};height:${y(start + b - a)}">volno ${hrs((b - a) / 60)}</span>`)}${list.map(event(u))}</div>`;
   };
   const hours = Array.from({ length: (end - start) / 60 + 1 }, (_, i) => start + i * 60);
   const idle = (i) => (spans[i][1].length || spans[i][2].length || wide ? '' : 'idle');
   const untimed = spans.some(([, , list]) => list.length);
-  return h`<div class="tline ${wide ? 'one' : ''} ${mine ? 'mine' : ''}" style="--n:${columns.length};--busy:${Math.max(1, spans.filter((x, i) => !idle(i)).length)};--h:${HOUR}px">
-    ${mine ? '' : h`<div class="trow thead"><span></span>${columns.map(([u, list], i) => h`<div class="${idle(i)}">${u ? h`<a href="${href('den', { kdo: u.id, den: day === today() ? '' : day })}" title="Otevřít den montéra">${badge(u)}<b>${u.name}</b></a>` : h`<b>Bez montéra</b>`}${u ? awayTag(u.id, day) : ''}${list.length ? loadBar(list) : h`<small>nic</small>`}</div>`)}</div>`}
-    ${untimed ? h`<div class="trow tfree"><span>Bez času</span>${spans.map(([u, , list], i) => h`<div class="${idle(i)}">${list.map((c) => h`<a class="ev k-${CRM.kindOf(c)} ${CRM.planDone(c) ? 'done' : ''}" href="#/z/${c.id}" ${mine ? h`data-jump="${c.id}"` : h`data-plan="${c.id}" data-visit="${c.visit || ''}"`}><strong>${c.customer}</strong><small class="where">${wide ? c.address : town(c)}</small></a>`)}</div>`)}</div>` : ''}
-    ${all.length || !mine ? h`<div class="trow tbody"><div class="thours" style="height:${y(end)}">${hours.slice(0, -1).map((m) => h`<span style="top:${y(m)}">${m / 60}:00</span>`)}</div>${spans.map((x, i) => h`<div class="twrap ${idle(i)}">${column(x)}</div>`)}
-      ${day === today() ? h`<i class="tnow" data-start="${start}" data-end="${end}" style="top:${y(now)}" ${now < start || now > end ? 'hidden' : ''}></i>` : ''}</div>` : ''}</div>`;
+  return h`<div class="tline ${wide ? 'one' : ''}" style="--n:${columns.length};--busy:${Math.max(1, spans.filter((x, i) => !idle(i)).length)};--h:${HOUR}px">
+    <div class="trow thead"><span></span>${columns.map(([u, list], i) => h`<div class="dropday ${idle(i)}" data-day="${day}" data-user="${u?.id ?? 0}">${u ? h`<a href="${href('den', { kdo: u.id, den: day === today() ? '' : day })}" title="Otevřít den montéra">${badge(u)}<b>${u.name}</b></a>` : h`<b>Bez montéra</b>`}${u ? awayTag(u.id, day) : ''}${list.length ? loadBar(list) : h`<small>nic</small>`}</div>`)}</div>
+    ${untimed ? h`<div class="trow tfree"><span>Bez času</span>${spans.map(([u, , list], i) => h`<div class="dropday ${idle(i)}" data-day="${day}" data-user="${u?.id ?? 0}">${list.map((c) => h`<a class="ev k-${CRM.kindOf(c)} ${CRM.planDone(c) ? 'done' : ''}" href="#/z/${c.id}" data-plan="${c.id}" data-visit="${c.visit || ''}" ${dragBits(c, u?.id ?? 0)}><strong>${c.customer}</strong><small class="where">${wide ? c.address : town(c)}</small></a>`)}</div>`)}</div>` : ''}
+    <div class="trow tbody"><div class="thours" style="height:${y(end)}">${hours.slice(0, -1).map((m) => h`<span style="top:${y(m)}">${m / 60}:00</span>`)}</div>${spans.map((x, i) => h`<div class="twrap ${idle(i)}">${column(x)}</div>`)}
+      ${day === today() ? h`<i class="tnow" data-start="${start}" data-end="${end}" style="top:${y(now)}" ${now < start || now > end ? 'hidden' : ''}></i>` : ''}</div></div>`;
 }
 /* Čára aktuálního času se posouvá i bez překreslení. */
 setInterval(() => {
@@ -535,6 +538,35 @@ setInterval(() => {
   line.style.top = `${(now - line.dataset.start) / 60 * HOUR}px`;
   line.hidden = now < line.dataset.start || now > line.dataset.end;
 }, 60000);
+
+/** Proč zakázka zatím nečeká na termín: chybí zboží nebo objednávka. Prázdné, když sem nepatří. */
+function heldWhy(c) {
+  if (c.deleted || c.cancelled || c.plannedOn || c.section === 'poptavka' || CRM.planDone(c) || CRM.needsPlan(c)) return '';
+  const way = CRM.onWay(S, c);
+  return CRM.toOrder(c) || !way.length ? 'Ještě neobjednáno' : `Čeká na zboží: ${way.join(', ')}`;
+}
+/** Od kdy se na termín čeká. */
+const waitsSince = (c) => c.again?.on ?? [c.receivedOn, c.steps.zamereno, c.steps.fap, c.steps.dorazilo].filter(Boolean).sort().at(-1);
+function trayCard(c, why = '') {
+  const since = waitsSince(c);
+  const late = !why && since < today(-S.settings.watch.termin);
+  return h`<a class="ev pcard k-${CRM.kindOf(c)}" href="#/z/${c.id}" data-plan="${c.id}" ${dragBits(c, 0)} title="${c.customer}, ${c.address}, ${goods(c) || c.description}"><strong>${c.customer}</strong>
+    <small class="where">${[town(c), goods(c) || c.description].filter(Boolean).join(', ')}</small>
+    ${why ? h`<small class="evbad">${why}</small>` : h`<small class="pmeta">${c.plannedHours ? hrs(c.plannedHours) : `obvykle ${hrs(S.settings.hours)}`} <span class="${late ? 'bad' : ''}">${since === today() ? 'od dneška' : `čeká ${daysSince(since)}`}</span></small>`}
+    ${c.again ? h`<small class="evbad">Přijet znovu${c.again.note ? `: ${c.again.note}` : ''}</small>` : ''}</a>`;
+}
+/** Panel vedle kalendáře: co čeká na termín, podle druhu práce, nejdéle čekající nahoře. */
+function planTray(wait, held) {
+  const groups = [['zamereni', 'Zaměřit'], ['montaz', 'Montáž, zboží je tady'], ['servis', 'Servis']];
+  const open = folds.get('tray') ?? !matchMedia('(max-width:760px)').matches;
+  return h`<details class="tray" data-fold="tray" ${open ? 'open' : ''}><summary>K naplánování <small>${wait.length}</small></summary><div>
+    ${wait.length ? '' : h`<p class="empty">Na termín nic nečeká.</p>`}
+    ${groups.map(([k, label]) => {
+      const list = wait.filter((c) => CRM.kindOf(c) === k).sort((a, b) => waitsSince(a).localeCompare(waitsSince(b)));
+      return list.length ? h`<section><h3>${label} <small>${list.length}</small></h3>${list.map((c) => trayCard(c))}</section>` : '';
+    })}
+    ${held.length ? h`<details data-fold="tray-held" ${folds.get('tray-held') ? 'open' : ''}><summary>Zatím chybí zboží <small>${held.length}</small></summary><p class="hint">Naplánovat je můžete, CRM vás jen upozorní.</p>${held.map((c) => trayCard(c, heldWhy(c)))}</details>` : ''}</div></details>`;
+}
 
 function pageCalendar(q) {
   const view = CAL_VIEWS[localStorage.getItem(calKey)] ? localStorage.getItem(calKey) : 'tyden';
@@ -559,11 +591,9 @@ function pageCalendar(q) {
   const rows = [...crew.map((u) => [u.id, (c) => c.users.includes(u.id), u]), [0, (c) => !c.users.length, null]].filter(([id]) => !f.kdo.length || f.kdo.includes(String(id)));
   const wait = S.cases.filter((c) => CRM.needsPlan(c) && what(c));
   const offDuty = (day) => crew.filter((u) => !f.kdo.length || f.kdo.includes(String(u.id))).map((u) => awayTag(u.id, day, `${u.name}: `));
-  const order = { montaz: 0, servis: 1, zamereni: 2 };
-  wait.sort((a, b) => order[CRM.kindOf(a)] - order[CRM.kindOf(b)] || a.receivedOn.localeCompare(b.receivedOn));
   const pairs = [...new Map(cases.flatMap((c) => CRM.clashes(S, c).map((x) => (x.id > c.id ? [c, x] : [x, c]))).map((x) => [`${x[0].id}-${x[1].id}`, x])).values()];
   const short = (day) => new Date(`${day}T12:00`).toLocaleDateString('cs-CZ', { weekday: 'short' });
-  const tray = wait.length ? h`<section class="tray"><h2>K naplánování <small>${wait.length}</small></h2><div>${wait.map((c) => calEvent(c, 0))}</div></section>` : '';
+  const tray = planTray(wait, S.cases.filter((c) => heldWhy(c) && what(c)));
   return ['kalendar', h`<div class="head"><h1>Kalendář <small>${title}</small></h1>
       <div class="calnav"><button class="btn small" data-print="${days.includes(today()) ? today() : start}" data-kind="${view === 'den' ? 'den' : 'tyden'}" data-who="${f.kdo.length === 1 && f.kdo[0] !== '0' ? f.kdo[0] : ''}">${icon('tisk')}Vytisknout</button><button class="btn small" data-away>Volno montérů</button><div class="seg axis" ${view === 'den' ? 'hidden' : ''}><button data-do="osa" data-axis="" ${byDay ? '' : raw('aria-pressed="true"')}>${view === 'mesic' ? 'Mřížka' : 'Montéři v řádcích'}</button><button data-do="osa" data-axis="dny" ${byDay ? raw('aria-pressed="true"') : ''}>Dny v řádcích</button></div><div class="seg">${map(CAL_VIEWS, (k, l) => h`<button data-do="kalendar" data-view="${k}" ${k === view ? raw('aria-pressed="true"') : ''}>${l}</button>`)}</div><div class="seg"><a href="${href('kalendar', { den: step(-1) })}" aria-label="Předchozí období">‹</a><a href="#/kalendar">Dnes</a><a href="${href('kalendar', { den: step(1) })}" aria-label="Další období">›</a></div></div></div>
     <div class="calfilter ${view}"><div class="chiprow" role="group" aria-label="Montéři">${crew.map((u) => chip('kdo', u.id, h`${badge(u)}${u.name}`))}${chip('kdo', 0, 'Bez montéra')}</div>
@@ -571,7 +601,7 @@ function pageCalendar(q) {
         ${active ? h`<button type="button" class="link" data-do="kalzrusit">Zrušit filtry</button><small>Zobrazeno ${cases.length} z ${inRange.length}</small>` : ''}</div>
       <form data-do="kalvyber" data-auto><select name="sekce" aria-label="Sekce" class="${f.sekce ? 'set' : ''}"><option value="">Všechny sekce</option>${options(map(SECTIONS, (k, x) => [k, x.label]), f.sekce)}</select><select name="stav" aria-label="Stav" class="${f.stav ? 'set' : ''}"><option value="">Jakýkoli stav</option>${options(map(CAL_STATES, (k, [l]) => [k, l]), f.stav)}</select></form></div>
     ${pairs.length ? h`<details class="clashes" ${pairs.length < 4 && view !== 'den' ? 'open' : ''}><summary>Kolize časů: ${pairs.length}</summary>${pairs.sort((a, b) => a[0].plannedOn.localeCompare(b[0].plannedOn)).map(([a, b]) => h`<p>${dayName(a.plannedOn)}, ${people(a).filter((u) => b.users.includes(u.id)).map((u) => u.name).join(', ')}: <a href="#/z/${a.id}" data-plan="${a.id}">${a.customer} ${a.plannedTime}</a> a <a href="#/z/${b.id}" data-plan="${b.id}">${b.customer} ${b.plannedTime}</a></p>`)}</details>` : ''}
-    ${view === 'den' ? '' : tray}
+    <div class="planner">${tray}<div class="plancal">
     ${view === 'den' ? timeline(start, rows.map(([id, test, u]) => [u, cases.filter(test)]).filter(([u, own]) => u || own.length)) : byDay ? h`<div class="cal days ${rows.length > 8 ? 'wide' : ''}" style="--n:${rows.length}"><div class="dr ch"><span></span>${rows.map(([id, test, u]) => { const own = cases.filter(test); return u
       ? h`<a href="${href('den', { kdo: id, den: days.includes(today()) ? '' : start })}" title="Otevřít den montéra">${badge(u)}<span><b>${u.name}</b><small>${own.length}×, ${hrs(hoursOf(own))}</small></span></a>` : h`<span><b>Bez montéra</b><small>${own.length}×</small></span>`; })}</div>
       ${days.map((day) => h`<div class="dr ${day === today() ? 'today' : ''} ${[0, 6].includes(new Date(`${day}T12:00`).getDay()) ? 'weekend' : ''} ${day !== start && days.indexOf(day) % 7 === 0 ? 'newweek' : ''}"><div class="dayname"><b>${short(day)} ${d(day)}</b></div>
@@ -591,7 +621,7 @@ function pageCalendar(q) {
       if (!list.length && view !== 'tyden' && !crew.some((u) => CRM.awayOn(S, u.id, day))) return '';
       return h`<h2 class="${day === today() ? 'now' : ''}"><button class="link" data-do="kalendar" data-view="den" data-day="${day}">${dayName(day)}</button></h2>${offDuty(day)}${list.length ? h`<p class="loads">${crew.map((u) => [u, list.filter((c) => c.users.includes(u.id))]).filter(([u, own]) => own.length && (!f.kdo.length || f.kdo.includes(String(u.id)))).map(([u, own]) => h`<span>${badge(u)}${loadBar(own)}</span>`)}</p>` : ''}${list.length ? list.map((c) => h`<div class="calrow">${calEvent(c, 0)}<span>${people(c).map(badge)}</span></div>`) : h`<p class="empty">Nic naplánovaného</p>`}`;
     })}${cases.length || view === 'tyden' || view === 'den' ? '' : h`<p class="empty">V tomto období není nic naplánováno.</p>`}</div>
-    ${view === 'den' ? h`<p class="legend"><small>Kliknutím změníte čas, délku a montéry. Kde není zadaná délka, počítá se ${hrs(S.settings.hours)}.</small></p>${tray}` : h`<p class="legend"><small class="drag">Termín změníte přetažením. Kliknutím nastavíte čas, délku a montéry. Při přetahování se zvýrazní zakázky ve stejné obci.</small></p>`}`];
+    ${view === 'den' ? h`<p class="legend"><small><span class="drag">Přetažením změníte hodinu i montéra. </span>Kliknutím změníte čas, délku a montéry. Kde není zadaná délka, počítá se ${hrs(S.settings.hours)}.</small></p>` : h`<p class="legend"><small class="drag">Termín změníte přetažením, čas vyberete v potvrzení. Při přetahování se šedě ukáže, kdo nemůže, a zvýrazní se zakázky ve stejné obci.</small></p>`}</div></div>`];
 }
 
 /** Okno mimo stránku, které po zavření zmizí. */
@@ -613,28 +643,77 @@ function nearbyBox(c) {
     ${set.map((x) => h`<div class="nrow"><span>${line(x)}<small class="on">${dayName(x.c.plannedOn)} ${x.c.plannedTime} ${people(x.c).map(badge)}</small></span><button type="button" class="btn small" data-join="${x.c.id}">Jet ve stejný den</button></div>`)}
     ${wait.map((x) => h`<label class="nrow"><input type="checkbox" name="also" value="${x.c.id}"><span>${line(x)}<small class="on">Čeká na termín, vzít s sebou</small></span></label>`)}</fieldset>`;
 }
-/** Přesun v kalendáři se nejdřív ukáže a uloží až po potvrzení. */
-function openMove(id, day, from, to, visit = 0) {
-  const pick = (x) => (visit ? CRM.visits(x).find((v) => v.visit === visit) : x);
-  const c = pick(CRM.find(S, id));
-  const next = structuredClone(S);
-  const crew = CRM.move(next, CRM.find(next, id), day, from, to, visit);
-  // Dřívější den se mohl stát hlavním termínem, proto se hledá podle data.
-  const moved = CRM.visits(CRM.find(next, id)).find((v) => v.plannedOn === day && !v.visitDone && String(v.users) === String(crew)) ?? CRM.find(next, id);
-  const hit = CRM.clashes(next, moved);
-  const side = (label, x) => h`<div><small>${label}</small><b>${x.plannedOn ? dayName(x.plannedOn) : 'Bez termínu'}</b><span>${x.plannedOn ? x.plannedTime || 'bez času' : ''}</span><span class="crew">${people(x).length ? people(x).map((u) => h`<span>${badge(u)}${u.name}</span>`) : 'Bez montéra'}</span></div>`;
-  popup(h`<dialog id="okno"><form data-do="presun" data-row="${id}" data-day="${day}" data-from="${from}" data-to="${to}" data-visit="${visit || ''}"><h2>${c.plannedOn ? 'Opravdu přesunout?' : 'Naplánovat?'}</h2><p><b>${c.customer}</b>${goods(c) ? `, ${goods(c)}` : ''}</p>
-    <div class="fromto">${side('Teď', c)}${icon('sipka')}${side('Nově', moved)}</div>
-    ${hit.length ? h`<p class="error">Kolize: ${hit.map((x) => `${x.customer} v ${x.plannedTime}`).join(', ')}</p>` : ''}${troubles(moved).map((t) => h`<p class="warnbox">${t}</p>`)}
-    <div class="actions"><button class="btn primary">${c.plannedOn ? 'Ano, přesunout' : 'Ano, naplánovat'}</button><button type="button" class="btn" data-close>Ne, nechat jak je</button></div></form></dialog>`, 'okno');
+/** Práce montéra v daný den, bez právě plánované návštěvy. */
+const dayJobs = (user, day, id, visit = 0) => CRM.allVisits(S).filter((x) => x.plannedOn === day && x.users.includes(user) && !(x.id === id && (x.visit || 0) === visit)).sort(byTime);
+const spanOf = (x) => [minutes(x.plannedTime), minutes(x.plannedTime) + (x.plannedHours || S.settings.hours) * 60];
+/** První čas, kdy mají všichni vybraní montéři volno. Den začíná v 8, dnešek až od teď. */
+function firstFree(day, users, hours, id, visit) {
+  const busy = users.flatMap((u) => dayJobs(u, day, id, visit)).filter((x) => x.plannedTime).map(spanOf).sort((a, b) => a[0] - b[0]);
+  const now = new Date();
+  let at = day === today() ? Math.max(480, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30) : 480;
+  for (const [from, to] of busy) if (from < at + hours * 60 && to > at) at = Math.ceil(to / 15) * 15;
+  return at < 1440 ? clock(at) : '';
 }
-/** Upozornění přímo ve formuláři termínu, mění se s vybraným dnem a montéry. */
-function planWarn(form) {
+/** Přetažení v kalendáři: jedno okno s časem, délkou a montéry, uloží se až po potvrzení. */
+function openMove(id, day, from, to, visit = 0, time = '') {
+  const c = CRM.find(S, id);
+  const v = visit ? CRM.visits(c).find((x) => x.visit === visit) : c;
+  const users = !to && !from ? v.users : v.users.includes(to) && from !== to ? v.users.filter((u) => u !== from || u === to)
+    : !c.plannedOn ? (to ? [to] : []) : from === to ? v.users : [...v.users.filter((u) => u !== from), ...(to ? [to] : [])];
+  const hours = v.plannedHours || S.settings.hours;
+  // Původní čas zůstane, když se do nového dne vejde.
+  const keeps = !time && v.plannedTime && firstFits(day, users, v.plannedTime, hours, id, visit);
+  const start = time || (keeps ? v.plannedTime : firstFree(day, users, hours, id, visit));
+  const crew = S.users.filter((u) => (u.installer && u.active) || users.includes(u.id));
+  const load = (u) => {
+    const off = CRM.awayOn(S, u.id, day);
+    const jobs = dayJobs(u.id, day, id, visit);
+    return off ? CRM.AWAY[off.kind] : jobs.length ? `${jobs.length}×, ${hrs(hoursOf(jobs))}` : 'volný';
+  };
+  popup(h`<dialog id="okno" class="moving"><form data-do="presun" data-row="${id}" data-visit="${visit || ''}" ${time || keeps ? '' : 'data-autotime'}><input type="hidden" name="date" value="${day}">
+    <h2>${v.plannedOn ? 'Přesunout termín?' : 'Naplánovat?'}</h2><p><b>${c.customer}</b>${goods(c) ? `, ${goods(c)}` : ''}<br><small>${KINDS[CRM.kindOf(v)]}${c.address ? `, ${c.address}` : ''}</small></p>
+    <div class="movedto">${v.plannedOn ? h`<span>${dayName(v.plannedOn)}${v.plannedTime ? ` v ${v.plannedTime}` : ''}, ${people(v).map((u) => u.name).join(', ') || 'bez montéra'}</span>${icon('sipka')}` : icon('kalendar')}<b>${dayName(day)}</b></div>
+    <div class="grid2">${field('Začátek', 'time', start, 'type="time"')}${hoursField(v.plannedHours)}</div>
+    <fieldset class="pick"><legend>Montéři</legend><div class="people">${crew.map((u) => h`<label class="${CRM.awayOn(S, u.id, day) ? 'offduty' : ''}"><input type="checkbox" name="users" value="${u.id}" ${users.includes(u.id) ? 'checked' : ''}><span>${badge(u)}<span>${u.name}<small>${load(u)}</small></span></span></label>`)}</div></fieldset>
+    <div class="planwarn"></div>
+    <div class="actions"><button class="btn primary">${v.plannedOn ? 'Přesunout' : 'Naplánovat'}</button>${visit ? '' : mailButton(c, v.plannedOn ? 'Přesunout' : 'Naplánovat')}<button type="button" class="btn" data-close>Nechat jak je</button></div></form></dialog>`, 'okno');
+  planWarn(document.querySelector('#okno form'));
+}
+function firstFits(day, users, time, hours, id, visit) {
+  const from = minutes(time);
+  return !users.flatMap((u) => dayJobs(u, day, id, visit)).some((x) => x.plannedTime && spanOf(x)[0] < from + hours * 60 && spanOf(x)[1] > from);
+}
+/** Přímo ve formuláři termínu: co brání, co montéři ten den mají a kdy je nejbližší volno. */
+function planWarn(form, changed = '') {
   const f = new FormData(form);
   const c = CRM.find(S, Number(form.dataset.row));
-  const v = Object.assign(Object.create(c), { plannedOn: text(f, 'date'), users: f.getAll('users').map(Number), visitKind: form.dataset.install ? 'montaz' : CRM.kindOf(c) });
-  form.querySelector('.planwarn').innerHTML = esc(troubles(v).map((t) => h`<p class="warnbox">${t}</p>`));
+  const visit = Number(form.dataset.visit) || 0;
+  const day = text(f, 'date');
+  const users = f.getAll('users').map(Number);
+  const hours = Number(f.get('hours')) || S.settings.hours;
+  if (changed === 'time') delete form.dataset.autotime;
+  if ('autotime' in form.dataset && day) form.elements.time.value = firstFree(day, users, hours, c.id, visit);
+  const time = form.elements.time.value;
+  const main = visit ? CRM.visits(c).find((x) => x.visit === visit) ?? c : c;
+  const v = Object.assign(Object.create(c), { plannedOn: day, plannedTime: time, plannedHours: Number(f.get('hours')) || 0, users, visitDone: false, visitKind: form.dataset.install ? 'montaz' : CRM.kindOf(main) });
+  const hit = CRM.clashes(S, v);
+  const free = day ? firstFree(day, users, hours, c.id, visit) : '';
+  const total = Math.max(0, ...users.map((u) => hoursOf(dayJobs(u, day, c.id, visit)) + hours));
+  const chosen = S.users.filter((u) => users.includes(u.id));
+  form.querySelector('.planwarn').innerHTML = !day ? '' : esc([
+    hit.length ? h`<p class="error">V tu dobu už má práci: ${hit.map((x) => `${x.customer} v ${x.plannedTime}`).join(', ')}.${free && free !== time ? h` <button type="button" class="link" data-settime="${free}">Dát na ${free}</button>` : ''}</p>` : '',
+    ...troubles(v).map((t) => h`<p class="warnbox">${t}</p>`),
+    day < today() ? h`<p class="warnbox">Tento den už byl.</p>` : '',
+    total > DAY_HOURS ? h`<p class="warnbox">S touhle prací by to bylo ${hrs(total)} za den.</p>` : '',
+    chosen.length ? h`<div class="dayplan"><b>${dayName(day)}</b>${chosen.map((u) => {
+      const jobs = dayJobs(u.id, day, c.id, visit);
+      return h`<div>${badge(u)}<span>${jobs.length ? jobs.map((x) => h`<span><b>${x.plannedTime ? `${x.plannedTime}–${clock(spanOf(x)[1] % 1440)}` : 'bez času'}</b> ${x.customer}${town(x) ? `, ${town(x)}` : ''}</span>`) : 'jinak nic nemá'}</span></div>`;
+    })}</div>` : h`<p class="hint">Zatím bez montéra.</p>`,
+  ]);
 }
+/** Stav termínu před přetažením, ať jde vrátit jedním kliknutím. */
+let beforeMove = null;
+const PLAN_KEYS = ['plannedOn', 'plannedTime', 'plannedHours', 'plannedKind', 'users', 'extra', 'again'];
 /** visit: číslo návštěvy, nebo „novy“ pro další den stejné práce. */
 function openPlan(id, install = false, visit = 0) {
   const c = CRM.find(S, id);
@@ -1072,26 +1151,36 @@ function pageDay(q) {
   const day = /^\d{4}-\d\d-\d\d$/.test(q.den) ? q.den : today();
   const own = u.id === S.me;
   const mine = CRM.allVisits(S).filter((c) => c.users.includes(u.id));
-  const list = mine.filter((c) => c.plannedOn === day).sort((a, b) => CRM.planDone(a) - CRM.planDone(b) || byTime(a, b));
+  const list = mine.filter((c) => c.plannedOn === day).sort(byTime);
+  const left = list.filter((c) => !CRM.planDone(c)).length;
+  const firstOpen = list.find((c) => !CRM.planDone(c));
+  const timed = list.filter((c) => c.plannedTime);
+  const off = CRM.awayOn(S, u.id, day);
   const old = day === today() ? mine.filter(CRM.overdue).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn)) : [];
   const next = mine.filter((c) => c.plannedOn > day && !CRM.planDone(c)).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn))[0];
   const to = (den) => href('den', { kdo: own ? '' : u.id, den: den === today() ? '' : den });
   return [own && u.installer ? 'prehled' : 'kalendar', h`<div class="head"><h1>${own ? 'Můj den' : u.name}</h1>
       ${own && u.installer ? asInstaller() ? '' : h`<div class="seg"><a href="#/" aria-current="true">Můj den</a><a href="#/?kdo=ja">Moje</a><a href="#/?kdo=vsichni">Celá firma</a></div>` : h`<a class="btn small" href="${href('kalendar', { den: day })}">Zpět do kalendáře</a>`}</div>
-    <div class="daynav"><a class="btn" href="${to(addDays(day, -1))}" aria-label="Předchozí den">‹</a><b>${dayName(day)}</b><a class="btn" href="${to(addDays(day, 1))}" aria-label="Další den">›</a></div>
-    <p class="printrow"><button class="btn small" data-print="${day}" data-kind="den" data-who="${u.id}">${icon('tisk')}Vytisknout</button></p>
-    ${CRM.awayOn(S, u.id, day) ? h`<p class="warnbox">${own ? 'Máte' : 'Má'} zapsané volno: ${CRM.AWAY[CRM.awayOn(S, u.id, day).kind].toLowerCase()} do ${d(CRM.awayOn(S, u.id, day).to)}</p>` : ''}
-    ${list.length > 1 ? h`<p class="daysum"><b>${CRM.planDone(list[0]) ? 'Vše hotovo' : `Zbývá ${list.filter((c) => !CRM.planDone(c)).length} z ${list.length}`}</b>${dayRoute(list)}</p>` : ''}
-    ${list.length ? h`<section class="card">${timeline(day, [[u, list]], true)}</section>` : ''}
-    ${list.length ? h`<div class="jobs">${list.map(jobCard)}</div>` : h`<p class="empty">Na tento den nic není.${next ? h` Nejbližší termín je <a href="${to(next.plannedOn)}">${dayName(next.plannedOn).toLowerCase()}</a>.` : ''}</p>`}
-    ${old.length ? h`<h2>Nedokončené z minulých dnů</h2><div class="jobs">${old.map(jobCard)}</div>` : ''}`];
+    <div class="dayhead"><div class="daynav"><a class="btn" href="${to(addDays(day, -1))}" aria-label="Předchozí den">‹</a><b>${dayName(day)}</b><a class="btn" href="${to(addDays(day, 1))}" aria-label="Další den">›</a></div>
+      ${day === today() ? '' : h`<a class="btn small" href="${to(today())}">Dnes</a>`}<span class="dayacts">${dayRoute(list)}<button class="btn small" data-print="${day}" data-kind="den" data-who="${u.id}" title="Vytisknout den nebo týden">${icon('tisk')}Tisk</button></span></div>
+    ${off ? h`<p class="warnbox">${own ? 'Máte' : 'Má'} zapsané volno: ${CRM.AWAY[off.kind].toLowerCase()} do ${d(off.to)}</p>` : ''}
+    ${old.length ? h`<details class="olddays" open><summary>Nedokončené z minulých dnů <small>${old.length}</small></summary><div class="agenda">${old.map((c) => jobCard(c, 1))}</div></details>` : ''}
+    ${list.length ? h`<p class="daysum"><b>${left ? `Zbývá ${left} z ${list.length}` : 'Vše hotovo'}</b>${timed.length ? `${timed[0].plannedTime} až ${clock(Math.max(...timed.map((c) => spanOf(c)[1])) % 1440)}` : ''}</p>
+      <div class="agenda">${list.map((c, i) => h`${gapBefore(list, i)}${jobCard(c, c === firstOpen ? 0 : 1)}`)}</div>`
+    : h`<p class="empty">Na tento den nic není.${next ? h` Nejbližší termín je <a href="${to(next.plannedOn)}">${dayName(next.plannedOn).toLowerCase()}</a>.` : ''}</p>`}`];
+}
+/** Volno mezi dvěma zakázkami, aspoň půl hodiny. */
+function gapBefore(list, i) {
+  if (!i || !list[i].plannedTime) return '';
+  const free = minutes(list[i].plannedTime) - Math.max(...list.slice(0, i).map((c) => spanOf(c)[1]));
+  return free >= 30 ? h`<p class="agap">${hrs(free / 60)} volno</p>` : '';
 }
 /** Celý den jako jedna trasa v mapách. */
 function dayRoute(list) {
   const stops = [...new Set(list.filter((c) => !CRM.planDone(c)).map((c) => c.address).filter(Boolean))];
   if (stops.length < 2) return '';
   const last = stops.pop();
-  return h`<a class="btn small" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(last)}&waypoints=${encodeURIComponent(stops.slice(0, 9).join('|'))}">${icon('navigace')}Trasa celého dne</a>`;
+  return h`<a class="btn small" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(last)}&waypoints=${encodeURIComponent(stops.slice(0, 9).join('|'))}">${icon('navigace')}Trasa dne</a>`;
 }
 /** Rozbalená je první nehotová zakázka a ty, které si montér otevřel sám. */
 const openJobs = new Map();
@@ -1108,18 +1197,25 @@ function jobCard(c, i) {
   const done = CRM.planDone(c);
   const shots = (k, label) => h`<div class="shots"><form class="addphoto" data-do="fotky" data-row="${c.id}" data-item="0" data-kind="${k}" data-auto><label>${icon('foto')}${label}<input type="file" accept="image/*" multiple aria-label="Přidat foto ${label.toLowerCase()}"></label></form>
     ${c.photos.filter((p) => p.kind === k).map((p) => photoThumb(p))}</div>`;
-  return h`<details class="job k-${kind} ${done ? 'done' : ''}" data-case="${c.id}" ${openJobs.get(c.id) ?? (i === 0 && !done) ? 'open' : ''}><summary><header><b>${c.plannedOn < today() ? `${d(c.plannedOn)} ` : ''}${c.plannedTime || 'Bez času'}</b><span>${KINDS[kind]}${c.plannedHours ? `, ${String(c.plannedHours).replace('.', ',')} h` : ''}${c.claim ? ', reklamace' : ''}</span><a href="#/z/${c.id}">${CRM.numberOf(c)}</a></header>
-    <h2>${done ? icon('check') : ''}${c.customer}</h2>${c.address ? h`<p>${c.address}</p>` : ''}</summary><div class="jobbody">${clashNote(c)}${c.contact ? h`<p>Kontakt: ${c.contact}</p>` : ''}
-    <div class="big2">${c.phone ? h`<a class="btn" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : ''}${c.address ? h`<a class="btn" target="_blank" rel="noopener noreferrer" href="${routeLink(c)}">${icon('navigace')}Navigovat</a>` : ''}</div>
-    ${c.description ? h`<p class="text say">${c.description}</p>` : ''}${notesOf(c).length ? h`<div class="say">${noteList(c)}</div>` : ''}
-    ${c.items.length ? h`<ul class="parts">${c.items.map((it) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b>${it.place ? h` <small>${it.place}</small>` : ''}${it.note ? h`<small class="note">${it.note}</small>` : ''}</span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul>` : ''}
-    <div class="pair">${shots('pred', 'Před')}${shots('po', 'Po')}</div>
-    ${kind === 'zamereni' && !done ? h`<a class="btn measurebtn" href="#/zamerit/${c.id}">${icon('metr')}Vyplnit zaměření${c.items.length ? ` (${measured(c)} z ${c.items.length})` : ''}</a>` : ''}
-    ${kind !== 'zamereni' && !c.visitDone && !c.free && CRM.rest(c) !== 0 ? h`${c.pay ? h`<p class="payline ${c.pay}">${c.pay === 'hotove' ? `Vybrat hotově${CRM.rest(c) ? `: ${kc(CRM.rest(c))}` : ''}` : 'Zaplatí převodem'}</p>` : ''}${c.pay === 'prevodem' ? '' : h`<button class="btn" data-payments="${c.id}">Zapsat platbu</button>`}` : ''}
-    <div class="big2">${c.unfinished ? h`<span class="pill part">Nedokončeno</span>` : done ? h`<span class="pill done">Hotovo</span>` : kind === 'servis' ? h`<button class="btn primary" data-solve="${c.id}">${icon('check')}Vyřešeno</button>` : h`<button class="btn primary" data-do="hotovo" data-row="${c.id}" data-step="${CRM.DONE_STEP[kind]}" ${kind === 'zamereni' && measured(c) < c.items.length ? raw('data-confirm="U některých výrobků chybí povinné údaje. Opravdu označit jako zaměřeno?"') : ''}>${icon('check')}${{ zamereni: 'Zaměřeno', montaz: 'Namontováno' }[kind]}</button>`}<a class="btn" href="#/z/${c.id}">Detail</a></div>
-    ${!done && kind === 'servis' ? h`<button class="btn" data-part="${c.id}">Čeká na díl</button>` : ''}
-    ${!done && kind !== 'zamereni' && c.plannedOn <= today() ? h`<button class="btn unfinished" data-unfinished="${c.id}" data-visit="${c.visit || ''}">${CRM.visits(c).some((v) => !v.visitDone && v.visit !== c.visit && v.plannedOn >= today()) ? 'Dnes končíme, pokračujeme jindy' : 'Nedokončeno, přijedeme znovu'}</button>` : ''}
-    <form class="notebox" data-do="poznamka" data-row="${c.id}"><input name="text" required maxlength="3000" aria-label="Nová poznámka" placeholder="Poznámka z místa"><button class="btn">Přidat</button></form></div></details>`;
+  const until = c.plannedTime && clock(spanOf(c)[1] % 1440);
+  const money = kind !== 'zamereni' && !c.visitDone && !c.free && CRM.rest(c) !== 0;
+  return h`<details class="job k-${kind} ${done ? 'done' : ''}" data-case="${c.id}" ${openJobs.get(c.id) ?? (i === 0 && !done) ? 'open' : ''}>
+    <summary><span class="jtime"><b>${c.plannedTime || '–'}</b><small>${until ? `do ${until}` : 'bez času'}</small></span>
+      <span class="jwho"><strong>${c.customer}</strong><small>${c.address || 'bez adresy'}</small><small class="jkind">${KINDS[kind]}${c.claim ? ', reklamace' : ''}${c.plannedOn < today() ? `, ${d(c.plannedOn)}` : ''}</small></span>
+      ${done ? h`<span class="pill ${c.unfinished ? 'part' : 'done'}">${c.unfinished ? 'Nedokončeno' : 'Hotovo'}</span>` : ''}</summary>
+    <div class="jobbody"><div class="jinfo">${clashNote(c)}${c.contact ? h`<p>Kontakt: ${c.contact}</p>` : ''}
+      ${c.description ? h`<p class="text say">${c.description}</p>` : ''}
+      ${c.items.length ? h`<ul class="parts">${c.items.map((it) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b>${it.place ? h` <small>${it.place}</small>` : ''}${it.note ? h`<small class="note">${it.note}</small>` : ''}</span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul>` : ''}
+      ${notesOf(c).length ? h`<div class="say">${noteList(c)}</div>` : ''}
+      <form class="notebox" data-do="poznamka" data-row="${c.id}"><input name="text" required maxlength="3000" aria-label="Nová poznámka" placeholder="Poznámka z místa"><button class="btn">Přidat</button></form></div>
+    <div class="jacts"><div class="big2">${c.phone ? h`<a class="btn" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : ''}${c.address ? h`<a class="btn" target="_blank" rel="noopener noreferrer" href="${routeLink(c)}">${icon('navigace')}Navigovat</a>` : ''}</div>
+      <div class="pair">${shots('pred', 'Foto před')}${shots('po', 'Foto po')}</div>
+      ${kind === 'zamereni' && !done ? h`<a class="btn measurebtn" href="#/zamerit/${c.id}">${icon('metr')}Vyplnit zaměření${c.items.length ? ` (${measured(c)} z ${c.items.length})` : ''}</a>` : ''}
+      ${money ? h`<div class="jpay">${c.pay ? h`<p class="payline ${c.pay}">${c.pay === 'hotove' ? `Vybrat hotově${CRM.rest(c) ? `: ${kc(CRM.rest(c))}` : ''}` : 'Zaplatí převodem'}</p>` : ''}${c.pay === 'prevodem' ? '' : h`<button class="btn" data-payments="${c.id}">Zapsat platbu</button>`}</div>` : ''}
+      ${done ? '' : kind === 'servis' ? h`<button class="btn primary jdone" data-solve="${c.id}">${icon('check')}Vyřešeno</button>` : h`<button class="btn primary jdone" data-do="hotovo" data-row="${c.id}" data-step="${CRM.DONE_STEP[kind]}" ${kind === 'zamereni' && measured(c) < c.items.length ? raw('data-confirm="U některých výrobků chybí povinné údaje. Opravdu označit jako zaměřeno?"') : ''}>${icon('check')}${{ zamereni: 'Zaměřeno', montaz: 'Namontováno' }[kind]}</button>`}
+      <div class="jmore">${!done && kind === 'servis' ? h`<button class="link" data-part="${c.id}">Čeká na díl</button>` : ''}
+        ${!done && kind !== 'zamereni' && c.plannedOn <= today() ? h`<button class="link" data-unfinished="${c.id}" data-visit="${c.visit || ''}">${CRM.visits(c).some((v) => !v.visitDone && v.visit !== c.visit && v.plannedOn >= today()) ? 'Dnes končíme, pokračujeme jindy' : 'Nedokončeno, přijedeme znovu'}</button>` : ''}
+        <a class="link" href="#/z/${c.id}">Celá zakázka ${CRM.numberOf(c)}</a></div></div></div></details>`;
 }
 
 /* ---------- Zákazníci ---------- */
@@ -1683,7 +1779,7 @@ function planMessage(c) {
   const what = `${c.customer}: ${c.plannedOn ? `${dayName(c.plannedOn).toLowerCase()}${c.plannedTime ? ` v ${c.plannedTime}` : ''}` : 'bez termínu'}${c.users.length ? `, ${people(c).map((u) => u.name).join(', ')}` : ''}`;
   return h`${what.replace(/\.$/, '')}.
     ${hit.length ? h`<b class="bad">Kolize: ${hit.map((x) => `${x.customer} v ${x.plannedTime}`).join(', ')}.</b>` : ''}
-    ${troubles(c).map((t) => h`<b class="bad">${t}.</b> `)}<button class="link" data-plan="${c.id}">Upravit čas</button><button class="link" data-mail="${KIND_MAIL[CRM.kindOf(c)]}" data-row="${c.id}">Napsat e-mail</button>${CRM.nearby(S, c).some((x) => !x.c.plannedOn) ? h`<button class="link" data-plan="${c.id}">Poblíž čekají další</button>` : ''}`;
+    ${troubles(c).map((t) => h`<b class="bad">${t.replace(/\.$/, '')}.</b> `)}<button class="link" data-plan="${c.id}">Upravit čas</button><button class="link" data-mail="${KIND_MAIL[CRM.kindOf(c)]}" data-row="${c.id}">Napsat e-mail</button>${CRM.nearby(S, c).some((x) => !x.c.plannedOn) ? h`<button class="link" data-plan="${c.id}">Poblíž čekají další</button>` : ''}`;
 }
 function attach(s, c, item, photos, kind = '') {
   for (const [id] of photos) c.photos.push({ id, item, at: today(), kind });
@@ -1809,12 +1905,33 @@ const ACTIONS = {
     if (also.length) return h`${planMessage(c)} Na stejný den i: ${also.map((x) => CRM.find(S, x).customer).join(', ')}.`;
     return planMessage(c);
   },
-  async presun(el) {
+  async presun(el, f) {
     const id = Number(el.dataset.row);
-    await change((s) => CRM.move(s, CRM.find(s, id), el.dataset.day, Number(el.dataset.from), Number(el.dataset.to), visitOf(el)));
+    const visit = visitOf(el);
+    const when = { date: text(f, 'date'), time: text(f, 'time'), hours: Number(f.get('hours')) || 0, users: f.getAll('users').map(Number) };
+    const old = CRM.find(S, id);
+    const undo = { id, termin: old.steps.termin, plan: structuredClone(Object.fromEntries(PLAN_KEYS.map((k) => [k, old[k]]))) };
+    await change((s) => {
+      if (visit) CRM.planVisit(s, CRM.find(s, id), visit, when);
+      else CRM.plan(s, CRM.find(s, id), when);
+    });
+    beforeMove = undo;
     el.closest('dialog').close();
     const c = CRM.find(S, id);
-    return planMessage(CRM.visits(c).find((v) => v.plannedOn === el.dataset.day && !v.visitDone) ?? c);
+    if (f.get('mail')) after = () => openMail(id, KIND_MAIL[CRM.kindOf(c)]);
+    return h`${planMessage(CRM.visits(c).find((v) => v.plannedOn === when.date && v.plannedTime === when.time && !v.visitDone) ?? c)}<button class="link" data-do="presunzpet">Vrátit zpět</button>`;
+  },
+  async presunzpet() {
+    const b = beforeMove;
+    if (!b) throw new UserError('Tenhle přesun už vrátit nejde, změňte termín kliknutím na záznam.');
+    await change((s) => {
+      const c = CRM.find(s, b.id);
+      Object.assign(c, structuredClone(b.plan));
+      if (b.termin) c.steps.termin = b.termin; else delete c.steps.termin;
+      CRM.log(s, c, b.plan.plannedOn ? `Termín vrácen na ${d(b.plan.plannedOn)}` : 'Naplánování vráceno zpět');
+    });
+    beforeMove = null;
+    return 'Termín je zase jako předtím.';
   },
   async planpryc(el) {
     const id = Number(el.dataset.row);
@@ -2357,6 +2474,13 @@ document.addEventListener('click', (ev) => {
   const t = ev.target;
   app.querySelectorAll('.dots[open]').forEach((x) => { if (!x.contains(t) || t.closest('.dots a, .dots button')) x.open = false; });
   if (t.closest('.nextacts > *')) t.closest('dialog').close();
+  const slot = t.closest('[data-settime]');
+  if (slot) {
+    const form = slot.closest('form');
+    form.elements.time.value = slot.dataset.settime;
+    planWarn(form, 'time');
+    return;
+  }
   const opener = t.closest('[data-open]');
   const planner = t.closest('[data-plan]');
   const mailer = t.closest('[data-mail]');
@@ -2380,14 +2504,6 @@ document.addEventListener('click', (ev) => {
   const orders = t.closest('[data-orders]');
   if (orders) {
     openOrders(Number(orders.dataset.orders));
-    return;
-  }
-  const jump = t.closest('[data-jump]');
-  if (jump) {
-    ev.preventDefault();
-    const card = app.querySelector(`.job[data-case="${jump.dataset.jump}"]`);
-    card.open = true;
-    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
   const printer = t.closest('[data-print]');
@@ -2522,7 +2638,7 @@ document.addEventListener('change', (ev) => {
     box.querySelector('input').required = !box.hidden;
     if (!box.hidden) box.querySelector('input').focus();
   }
-  if (el.closest('form[data-do=plan]') && ['date', 'users'].includes(el.name)) planWarn(el.closest('form'));
+  if (el.closest('form[data-do=plan], form[data-do=presun]') && ['date', 'users', 'time', 'hours'].includes(el.name)) planWarn(el.form, el.name);
   const form = el.closest('[data-auto]');
   if (form && (el.type !== 'file' || el.files.length)) form.requestSubmit();
 });
@@ -2531,37 +2647,99 @@ document.addEventListener('change', (ev) => {
 let dragged = 0;
 let draggedFrom = 0;
 let draggedVisit = 0;
+let draggedGrab = 0; // kde byl záznam uchopený, v minutách od začátku
+let dropped = false;
+const TARGETS = '.lane, .cell, .dropday, .tcol';
+/** Krátká zpráva dole, vidět i při odrolované stránce. */
+function toast(message) {
+  document.getElementById('hlaska')?.remove();
+  document.body.insertAdjacentHTML('beforeend', h`<p id="hlaska" role="status">${message}</p>`.s);
+  const box = document.getElementById('hlaska');
+  setTimeout(() => box.remove(), 7000);
+}
+const draggedView = () => { const c = CRM.find(S, dragged); return draggedVisit ? CRM.visits(c).find((v) => v.visit === draggedVisit) : c; };
+/** Při přetahování ukáže, kdo má čas a kdo ne a proč. */
+function markTargets() {
+  if (!dragged) return;
+  const hours = draggedView().plannedHours || S.settings.hours;
+  for (const x of app.querySelectorAll('.cal .cell[data-user], .tcol, .dropday')) {
+    const { day } = x.dataset;
+    const user = Number(x.dataset.user);
+    const off = user && CRM.awayOn(S, user, day);
+    const total = user ? hoursOf(dayJobs(user, day, dragged, draggedVisit)) + hours : 0;
+    const why = day < today() ? 'Už bylo' : off ? CRM.AWAY[off.kind] : total > DAY_HOURS ? `Plno, bylo by ${hrs(total)}` : '';
+    x.classList.add(why ? 'cannot' : user ? 'cando' : 'neutral');
+    if (why) x.dataset.why = why;
+  }
+}
+function clearDrag() {
+  dragged = 0;
+  document.querySelector('.dropghost')?.remove();
+  app.querySelectorAll('.samecity, .over, .cando, .cannot, .neutral').forEach((x) => { x.classList.remove('samecity', 'over', 'cando', 'cannot', 'neutral'); delete x.dataset.why; });
+}
+/** Začátek podle místa ve sloupci, po čtvrthodinách. */
+function hourAt(col, y) {
+  const { start, end } = col.dataset;
+  const at = Number(start) + Math.round(((y - col.getBoundingClientRect().top) / HOUR * 60 - draggedGrab) / 15) * 15;
+  return Math.max(Number(start), Math.min(Number(end) - 15, at));
+}
 document.addEventListener('dragstart', (ev) => {
   const card = ev.target.closest?.('.ticket, .ev[draggable=true]');
   if (!card) return;
+  if (card.dataset.locked) {
+    ev.preventDefault();
+    toast(card.dataset.locked);
+    return;
+  }
+  dropped = false;
   dragged = Number(card.dataset.id ?? card.dataset.plan);
   draggedFrom = Number(card.dataset.from);
   draggedVisit = Number(card.dataset.visit) || 0;
-  if (card.dataset.place) app.querySelectorAll('.cal .ev').forEach((x) => x.classList.toggle('samecity', x !== card && x.dataset.place === card.dataset.place));
+  draggedGrab = card.matches('.te') ? (ev.clientY - card.getBoundingClientRect().top) / HOUR * 60 : 0;
+  document.getElementById('hlaska')?.remove();
+  if (card.matches('.ev')) setTimeout(markTargets); // až po začátku tažení, jinak ho Chrome zruší
+  if (card.dataset.place) app.querySelectorAll('.cal .ev, .tline .ev').forEach((x) => x.classList.toggle('samecity', x !== card && x.dataset.place === card.dataset.place));
   ev.dataTransfer.effectAllowed = 'move';
   ev.dataTransfer.setData('text/plain', String(dragged));
 });
-document.addEventListener('dragend', () => { dragged = 0; app.querySelectorAll('.samecity').forEach((x) => x.classList.remove('samecity')); app.querySelectorAll('.over').forEach((l) => l.classList.remove('over')); });
+document.addEventListener('dragend', (ev) => {
+  if (dragged && !dropped && ev.target.matches?.('.ev')) {
+    toast(ev.target.matches('.pcard') ? 'Nic se nenaplánovalo. Záznam pusťte na den a řádek montéra v kalendáři, nebo na něj klikněte a termín vyplňte.'
+      : 'Termín zůstal, jak byl: tady není žádný den ani montér. Zrušíte ho kliknutím na záznam.');
+  }
+  clearDrag();
+});
 document.addEventListener('dragover', (ev) => {
-  const lane = dragged && ev.target.closest('.lane, .cell');
+  const lane = dragged && ev.target.closest(TARGETS);
   app.querySelectorAll('.over').forEach((l) => l !== lane && l.classList.remove('over'));
+  const ghost = document.querySelector('.dropghost');
+  if (ghost && ghost.parentElement !== lane) ghost.remove();
   if (!lane) return;
   ev.preventDefault();
   lane.classList.add('over');
+  if (!lane.matches('.tcol')) return;
+  const at = hourAt(lane, ev.clientY);
+  const long = (draggedView().plannedHours || S.settings.hours) * 60;
+  if (!lane.querySelector('.dropghost')) lane.insertAdjacentHTML('beforeend', '<span class="dropghost"></span>');
+  const box = lane.querySelector('.dropghost');
+  box.style.cssText = `top:${(at - lane.dataset.start) / 60 * HOUR}px;height:${long / 60 * HOUR - 2}px`;
+  box.textContent = `${clock(at)}–${clock((at + long) % 1440)}`;
 });
 document.addEventListener('drop', (ev) => {
-  const lane = dragged && ev.target.closest('.lane, .cell');
+  const lane = dragged && ev.target.closest(TARGETS);
   if (!lane) return;
   ev.preventDefault();
+  dropped = true;
   const id = dragged;
-  if (lane.matches('.cell')) {
+  if (!lane.matches('.lane')) {
     const [day, from, to, visit] = [lane.dataset.day, draggedFrom, Number(lane.dataset.user), draggedVisit];
-    run(async () => {
-      const c = CRM.find(S, id);
-      if ((visit ? c.extra.find((e) => e.id === visit)?.on : c.plannedOn) === day && from === to) return null;
-      openMove(id, day, from, to, visit);
-      return null;
-    });
+    const time = lane.matches('.tcol') ? clock(hourAt(lane, ev.clientY)) : '';
+    const v = draggedView();
+    if (v.plannedOn === day && from === to && (!time || time === v.plannedTime)) {
+      toast(`${v.customer} už na tomhle místě je. Čas změníte kliknutím na záznam.`);
+      return;
+    }
+    openMove(id, day, from, to, visit, time);
     return;
   }
   const step = lane.dataset.lane;
