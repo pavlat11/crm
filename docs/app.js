@@ -305,6 +305,14 @@ function calEvent(c, from) {
 }
 const CAL_VIEWS = { tyden: 'Týden', dva: '14 dní', mesic: 'Měsíc' };
 const calKey = 'crm-kalendar';
+/* Filtr kalendáře platí, dokud ho člověk nezruší. Prázdný výběr znamená všechno, montér 0 je „bez montéra“. */
+const CAL_STATES = { otevrene: ['Nehotové', (c) => !CRM.planDone(c)], hotove: ['Hotové', CRM.planDone], kolize: ['Jen s kolizí', (c) => CRM.clashes(S, c).length > 0], bezcasu: ['Bez času', (c) => !c.plannedTime] };
+const calFilterKey = 'crm-kalendar-filtr';
+function calFilter() {
+  let f = {};
+  try { f = JSON.parse(localStorage.getItem(calFilterKey)) ?? {}; } catch { /* poškozený zápis se bere jako prázdný */ }
+  return { kdo: (f.kdo ?? []).filter((id) => id === '0' || S.users.some((u) => String(u.id) === id)), kat: f.kat ?? [], druh: f.druh ?? [], sekce: f.sekce ?? '', stav: f.stav ?? '' };
+}
 function pageCalendar(q) {
   const view = CAL_VIEWS[localStorage.getItem(calKey)] ? localStorage.getItem(calKey) : 'tyden';
   const day0 = /^\d{4}-\d\d-\d\d$/.test(q.den) ? q.den : today();
@@ -316,16 +324,26 @@ function pageCalendar(q) {
   const weeks = days.filter((x, i) => i % 7 === 0).map((x, i) => days.slice(i * 7, i * 7 + 7));
   const step = (n) => (view === 'mesic' ? CRM.addMonths(first, n) : addDays(start, n * days.length));
   const title = view === 'mesic' ? new Date(`${first}T12:00`).toLocaleDateString('cs-CZ', { month: 'long', year: 'numeric' }) : `${d(start)} – ${d(end)}`;
-  const cases = S.cases.filter((c) => planned(c) && c.plannedOn >= start && c.plannedOn <= end).sort(byTime);
-  const crew = S.users.filter((u) => (u.installer && u.active) || cases.some((c) => c.users.includes(u.id)));
-  const rows = [...crew.map((u) => [u.id, (c) => c.users.includes(u.id), u]), [0, (c) => !c.users.length, null]];
-  const wait = S.cases.filter(CRM.needsPlan);
+  const f = calFilter();
+  const what = (c) => (!f.kat.length || f.kat.includes(c.category) || c.items.some((i) => f.kat.includes(i.category))) && (!f.druh.length || f.druh.includes(CRM.kindOf(c))) && (!f.sekce || c.section === f.sekce);
+  const who = (c) => !f.kdo.length || (c.users.length ? c.users.some((id) => f.kdo.includes(String(id))) : f.kdo.includes('0'));
+  const inRange = S.cases.filter((c) => planned(c) && c.plannedOn >= start && c.plannedOn <= end).sort(byTime);
+  const cases = inRange.filter((c) => what(c) && who(c) && (!f.stav || CAL_STATES[f.stav][1](c)));
+  const active = f.kdo.length || f.kat.length || f.druh.length || f.sekce || f.stav;
+  const chip = (k, v, label) => h`<button data-do="kalfiltr" data-key="${k}" data-value="${v}" aria-pressed="${f[k].includes(String(v))}">${label}</button>`;
+  const crew = S.users.filter((u) => (u.installer && u.active) || inRange.some((c) => c.users.includes(u.id)));
+  const rows = [...crew.map((u) => [u.id, (c) => c.users.includes(u.id), u]), [0, (c) => !c.users.length, null]].filter(([id]) => !f.kdo.length || f.kdo.includes(String(id)));
+  const wait = S.cases.filter((c) => CRM.needsPlan(c) && what(c));
   const order = { montaz: 0, servis: 1, zamereni: 2 };
   wait.sort((a, b) => order[CRM.kindOf(a)] - order[CRM.kindOf(b)] || a.receivedOn.localeCompare(b.receivedOn));
-  const pairs = cases.flatMap((c) => CRM.clashes(S, c).filter((x) => x.id > c.id).map((x) => [c, x]));
+  const pairs = [...new Map(cases.flatMap((c) => CRM.clashes(S, c).map((x) => (x.id > c.id ? [c, x] : [x, c]))).map((x) => [`${x[0].id}-${x[1].id}`, x])).values()];
   const short = (day) => new Date(`${day}T12:00`).toLocaleDateString('cs-CZ', { weekday: 'short' });
   return ['kalendar', h`<div class="head"><h1>Kalendář <small>${title}</small></h1>
       <div class="calnav"><div class="seg">${map(CAL_VIEWS, (k, l) => h`<button data-do="kalendar" data-view="${k}" ${k === view ? raw('aria-pressed="true"') : ''}>${l}</button>`)}</div><div class="seg"><a href="${href('kalendar', { den: step(-1) })}" aria-label="Předchozí období">‹</a><a href="#/kalendar">Dnes</a><a href="${href('kalendar', { den: step(1) })}" aria-label="Další období">›</a></div></div></div>
+    <div class="calfilter"><div class="chiprow" role="group" aria-label="Montéři">${crew.map((u) => chip('kdo', u.id, h`${badge(u)}${u.name}`))}${chip('kdo', 0, 'Bez montéra')}</div>
+      <div class="chiprow"><span role="group" aria-label="Kategorie">${map(CATEGORIES, (k, l) => chip('kat', k, h`${icon(k)}${l}`))}</span><span role="group" aria-label="Druh práce">${['montaz', 'servis', 'zamereni'].map((k) => chip('druh', k, h`<i class="k-${k}"></i>${KINDS[k]}`))}</span>
+        ${active ? h`<button type="button" class="link" data-do="kalzrusit">Zrušit filtry</button><small>Zobrazeno ${cases.length} z ${inRange.length}</small>` : ''}</div>
+      <form data-do="kalvyber" data-auto><select name="sekce" aria-label="Sekce" class="${f.sekce ? 'set' : ''}"><option value="">Všechny sekce</option>${options(map(SECTIONS, (k, x) => [k, x.label]), f.sekce)}</select><select name="stav" aria-label="Stav" class="${f.stav ? 'set' : ''}"><option value="">Jakýkoli stav</option>${options(map(CAL_STATES, (k, [l]) => [k, l]), f.stav)}</select></form></div>
     ${pairs.length ? h`<details class="clashes" ${pairs.length < 4 ? 'open' : ''}><summary>Kolize časů: ${pairs.length}</summary>${pairs.sort((a, b) => a[0].plannedOn.localeCompare(b[0].plannedOn)).map(([a, b]) => h`<p>${dayName(a.plannedOn)}, ${people(a).filter((u) => b.users.includes(u.id)).map((u) => u.name).join(', ')}: <a href="#/z/${a.id}" data-plan="${a.id}">${a.customer} ${a.plannedTime}</a> a <a href="#/z/${b.id}" data-plan="${b.id}">${b.customer} ${b.plannedTime}</a></p>`)}</details>` : ''}
     ${wait.length ? h`<section class="tray"><h2>K naplánování <small>${wait.length}</small></h2><div>${wait.map((c) => calEvent(c, 0))}</div></section>` : ''}
     ${view === 'mesic' ? h`<div class="cal month"><div class="mr ch">${weeks[0].map((day) => h`<span>${short(day)}</span>`)}</div>${weeks.map((week) => h`<div class="mr">${week.map((day) => {
@@ -335,15 +353,15 @@ function pageCalendar(q) {
           const own = list.filter(test);
           return own.length ? h`<a class="load ${own.some((c) => CRM.clashes(S, c).length) ? 'clash' : ''}" href="${id ? href('den', { kdo: id, den: day }) : '#/kalendar'}" title="${own.map((c) => `${c.plannedTime} ${c.customer}`.trim()).join(', ')}">${u ? badge(u) : ''}<span>${u ? '' : 'Bez montéra: '}${own.length}× ${own.find((c) => c.plannedTime)?.plannedTime ? `od ${own.find((c) => c.plannedTime).plannedTime}` : ''}</span></a>` : '';
         })}</div>`;
-    })}</div>`)}</div>` : weeks.map((week) => h`<div class="cal ${view === 'dva' ? 'dense' : ''}"><div class="cr ch"><span></span>${week.map((day) => h`<span class="${day === today() ? 'now' : ''}">${short(day)} <b>${d(day)}</b></span>`)}</div>
+    })}</div>`)}</div>` : [days].map((week) => h`<div class="cal ${view === 'dva' ? 'two' : ''}"><div class="cr ch"><span></span>${week.map((day) => h`<span class="${day === today() ? 'now' : ''}">${short(day)} <b>${d(day)}</b></span>`)}</div>
       ${rows.map(([id, test, u]) => h`<div class="cr">${u ? h`<a class="who" href="${href('den', { kdo: id, den: week.includes(today()) ? '' : week[0] })}" title="Otevřít den montéra">${badge(u)}<span>${u.name}</span></a>` : h`<span class="who none">Bez montéra</span>`}
         ${week.map((day) => h`<div class="cell ${day === today() ? 'now' : ''}" data-day="${day}" data-user="${id}">${cases.filter((c) => c.plannedOn === day && test(c)).map((c) => calEvent(c, id))}</div>`)}</div>`)}</div>`)}
     <div class="callist">${days.map((day) => {
       const list = cases.filter((c) => c.plannedOn === day);
       if (!list.length && view !== 'tyden') return '';
       return h`<h2 class="${day === today() ? 'now' : ''}">${dayName(day)}</h2>${list.length ? list.map((c) => h`<div class="calrow">${calEvent(c, 0)}<span>${people(c).map(badge)}</span></div>`) : h`<p class="empty">Volno</p>`}`;
-    })}${cases.length ? '' : h`<p class="empty">V tomto období není nic naplánováno.</p>`}</div>
-    <p class="legend"><span class="k-montaz">Montáž</span><span class="k-servis">Servis</span><span class="k-zamereni">Zaměření</span><small class="drag">Termín změníte přetažením. Kliknutím nastavíte čas, délku a montéry. Při přetahování se zvýrazní zakázky ve stejné obci.</small></p>`];
+    })}${cases.length || view === 'tyden' ? '' : h`<p class="empty">V tomto období není nic naplánováno.</p>`}</div>
+    <p class="legend"><small class="drag">Termín změníte přetažením. Kliknutím nastavíte čas, délku a montéry. Při přetahování se zvýrazní zakázky ve stejné obci.</small></p>`];
 }
 
 /** Okno mimo stránku, které po zavření zmizí. */
@@ -531,7 +549,7 @@ function jobCard(c, i) {
     <div class="big2">${c.phone ? h`<a class="btn" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : ''}${c.address ? h`<a class="btn" target="_blank" rel="noopener noreferrer" href="${routeLink(c)}">${icon('navigace')}Navigovat</a>` : ''}</div>
     ${c.description ? h`<p class="text say">${c.description}</p>` : ''}${notes.map((n) => h`<p class="text say"><b>Poznámka:</b> ${n.text}</p>`)}
     ${c.items.length ? h`<ul class="parts">${c.items.map((it) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b>${it.place ? h` <small>${it.place}</small>` : ''}${it.note ? h`<small class="note">${it.note}</small>` : ''}</span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul>` : ''}
-    <div class="two">${shots('pred', 'Před')}${shots('po', 'Po')}</div>
+    <div class="pair">${shots('pred', 'Před')}${shots('po', 'Po')}</div>
     ${kind === 'zamereni' && !done ? h`<a class="btn measurebtn" href="#/zamerit/${c.id}">${icon('metr')}Vyplnit zaměření${c.items.length ? ` (${measured(c)} z ${c.items.length})` : ''}</a>` : ''}
     <div class="big2">${done ? h`<span class="pill done">Hotovo</span>` : h`<button class="btn primary" data-do="hotovo" data-row="${c.id}" data-step="${CRM.DONE_STEP[kind]}" ${kind === 'zamereni' && measured(c) < c.items.length ? raw('data-confirm="U některých výrobků chybí povinné údaje. Opravdu označit jako zaměřeno?"') : ''}>${icon('check')}${{ zamereni: 'Zaměřeno', montaz: 'Namontováno', servis: 'Servis hotový' }[kind]}</button>`}<a class="btn" href="#/z/${c.id}">Detail</a></div>
     <form class="notebox" data-do="poznamka" data-row="${c.id}"><input name="text" required maxlength="3000" aria-label="Nová poznámka" placeholder="Poznámka z místa"><button class="btn">Přidat</button></form></div></details>`;
@@ -844,13 +862,14 @@ function route() {
 let shownHash = null;
 function render() {
   const keep = shownHash === location.hash ? scrollY : 0;
-  const side = shownHash === location.hash ? app.querySelector('.board')?.scrollLeft : 0;
+  const SIDEWAYS = '.board, .chiprow, .cal';
+  const side = shownHash === location.hash ? [...app.querySelectorAll(SIDEWAYS)].map((x) => x.scrollLeft) : [];
   shownHash = location.hash;
   const [nav, content, q] = route();
   app.innerHTML = layout(nav, content, q);
   document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Firma Janů CRM`;
   app.querySelectorAll('[data-src]').forEach(async (img) => { img.src = await photoUrl(img.dataset.src); });
-  if (side) app.querySelector('.board').scrollLeft = side;
+  app.querySelectorAll(SIDEWAYS).forEach((x, i) => { if (side[i]) x.scrollLeft = side[i]; });
   const at = app.querySelector('.flow .next, .flow .on:last-child');
   if (at) at.parentElement.scrollLeft = at.offsetLeft - 60;
   scrollTo(0, keep);
@@ -926,6 +945,14 @@ const ACTIONS = {
     go(href('kalendar', { den: el.dataset.day }));
     return null;
   },
+  kalfiltr(el) {
+    const f = calFilter();
+    const { key, value } = el.dataset;
+    f[key] = f[key].includes(value) ? f[key].filter((x) => x !== value) : [...f[key], value];
+    localStorage.setItem(calFilterKey, JSON.stringify(f));
+  },
+  kalvyber(el, f) { localStorage.setItem(calFilterKey, JSON.stringify({ ...calFilter(), sekce: text(f, 'sekce'), stav: text(f, 'stav') })); },
+  kalzrusit() { localStorage.removeItem(calFilterKey); },
   zobrazeni(el) { localStorage.setItem(viewKey, el.dataset.view); },
   hledat: (el, f) => { clearTimeout(typing); go(href('vse', { q: text(f, 'q') })); return null; },
   filtr: (el, f) => { clearTimeout(typing); go(href(el.dataset.path, Object.fromEntries(f))); return null; },
