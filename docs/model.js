@@ -285,6 +285,18 @@
   /** Zaměřená zakázka, na které ještě zbývá něco objednat. */
   const toOrder = (c) => Boolean(c.steps.zamereno) && !c.steps.fap && !c.steps.montaz && !c.steps.dokonceno && (!c.steps.objednano || c.purchases.some(pending) || c.items.some((i) => !i.supplier && c.purchases.length));
 
+  /** Čísla faktur k jedné zakázce, každý dodavatel má svoje. Vrací, kolik se jich zapsalo. */
+  function invoiceEach(s, c, numberFor, date) {
+    let n = 0;
+    for (const p of c.purchases) {
+      const invoiceNo = p.invoiceNo ? '' : numberFor(p);
+      if (!invoiceNo) continue;
+      Object.assign(p, { invoiceNo, invoiceOn: date });
+      log(s, c, `Faktura dodavatele ${s.suppliers.find((x) => x.id === p.supplier).name}: ${invoiceNo}`);
+      n++;
+    }
+    return n;
+  }
   /** Jedna faktura dodavatele k objednávkám z více zakázek najednou. */
   function invoiceMany(s, supplier, invoiceNo, invoiceOn, ids, arrived) {
     if (!invoiceNo) throw new UserError('Vyplňte číslo faktury.');
@@ -691,7 +703,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, needsPlan, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, invoiceEach, needsPlan, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, filters, search, texts, wordsOf, addSamples,

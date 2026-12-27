@@ -288,3 +288,19 @@ test('starší záznamy s krokem Dokončeno', () => {
   M.upgrade(M.upgrade(s));
   eq([a.steps, b.steps], [{ dokonceno: '2026-05-03', zaplaceno: '2026-05-03', montaz: '2026-05-01' }, { montaz: '2026-05-01' }]);
 });
+
+test('každý dodavatel v zakázce má svoji fakturu', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  const [a, b] = s.suppliers;
+  c.purchases = [];
+  M.ensurePurchase(s, c, a.id);
+  M.ensurePurchase(s, c, b.id);
+  const [pa, pb] = c.purchases;
+  eq(M.invoiceEach(s, c, (p) => (p === pa ? '11' : ''), '2026-05-01'), 1);
+  M.syncPurchases(s, c);
+  eq([pa.invoiceNo, pb.invoiceNo, c.steps.fap], ['11', '', undefined]);
+  M.invoiceEach(s, c, () => '22', '2026-05-04');
+  M.syncPurchases(s, c);
+  eq([pa.invoiceNo, pb.invoiceNo, c.steps.fap], ['11', '22', '2026-05-04']);
+});
