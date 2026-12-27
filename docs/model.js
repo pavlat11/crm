@@ -121,6 +121,8 @@
         i.form ??= 0;
         i.params ??= {};
       }
+      // Dřív šel krok odškrtnout i bez zapsaných faktur. Co je hotové, zůstane hotové.
+      if (!s.invoicesLinked && c.steps.fap) c.purchases.forEach((p) => { p.invoiceOn ||= c.steps.fap; });
       c.free ??= false;
       // Dřív se Dokončeno odškrtávalo zvlášť, hotová práce se z něj převezme.
       if (c.steps.dokonceno) c.steps.montaz ??= c.steps.dokonceno;
@@ -132,6 +134,7 @@
       c.invoiceDue ??= '';
       c.snooze ??= {};
     }
+    s.invoicesLinked = true;
     return s;
   }
 
@@ -245,6 +248,7 @@
       delete c.steps[step];
       syncDone(c);
       if (step === 'termin') Object.assign(c, { plannedOn: '', plannedTime: '' });
+      if (step === 'objednano') c.purchases.forEach((p) => { p.orderedOn = ''; });
       log(s, c, `Zrušen krok: ${label}`);
       return;
     }
@@ -254,22 +258,50 @@
     // Splněné zaměření uvolní termín, aby nezůstalo viset jako nesplněná montáž.
     if (step === 'zamereno' && c.section !== 'servis' && !c.steps.termin && c.plannedOn && c.plannedOn <= date) Object.assign(c, { plannedOn: '', plannedTime: '', plannedHours: 0 });
     if (step === 'objednano') c.purchases.forEach((p) => { p.orderedOn ||= date; });
+    if (step === 'fap') c.purchases.forEach((p) => { p.invoiceOn ||= date; });
     log(s, c, `${label} ${d(date)}`);
   }
 
-  /** Odškrtne objednávku a fakturu dodavatele, až když je mají všechny nákupy. Nikdy nic neruší. */
+  /** Faktura přišla. Číslo se může doplnit později. */
+  const invoiced = (p) => Boolean(p.invoiceNo || p.invoiceOn);
+  /** Kolik dodavatelů má krok hotový: [hotovo, celkem]. */
+  function progress(c, step) {
+    const done = { objednano: (p) => !pending(p), fap: invoiced }[step];
+    return done && c.section !== 'poptavka' ? [c.purchases.filter(done).length, c.purchases.length] : [0, 0];
+  }
+  /** Rozpracovaný krok jako „1 ze 2“, jinak prázdné. */
+  function partial(c, step) {
+    const [n, all] = progress(c, step);
+    return n && n < all ? `${n} ${all < 5 ? 'ze' : 'z'} ${all}` : '';
+  }
+  /** Krok přestane být hotový, když se ukáže, že u některého dodavatele chybí. */
+  function reopen(c) {
+    if (c.steps.objednano && partial(c, 'objednano')) delete c.steps.objednano;
+    const [n, all] = progress(c, 'fap');
+    if (n < all) delete c.steps.fap;
+  }
+
+  /** Objednávka a faktura dodavatele jsou hotové, až když je mají všechny nákupy. */
   function syncPurchases(s, c) {
     if (c.section === 'poptavka' || !c.purchases.length) return;
     const latest = (k) => c.purchases.map((p) => p[k]).sort().at(-1);
     if (!c.steps.objednano && c.purchases.every((p) => p.orderedOn)) setStep(s, c, 'objednano', latest('orderedOn'));
-    if (!c.steps.fap && c.purchases.every((p) => p.invoiceNo)) setStep(s, c, 'fap', latest('invoiceOn') || today());
+    if (c.purchases.every(invoiced)) {
+      const date = latest('invoiceOn') || today();
+      if (c.steps.fap) c.steps.fap = date;
+      else setStep(s, c, 'fap', date);
+    }
+    reopen(c);
   }
 
   /* ---------- Dodavatelé u produktů ---------- */
 
   /** Každý dodavatel, od kterého se na zakázce něco bere, má svou objednávku. */
   function ensurePurchase(s, c, supplier) {
-    if (supplier && !c.purchases.some((p) => p.supplier === supplier)) c.purchases.push({ id: newId(s), supplier, orderedOn: '', dueOn: '', arrivedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+    if (supplier && !c.purchases.some((p) => p.supplier === supplier)) {
+      c.purchases.push({ id: newId(s), supplier, orderedOn: '', dueOn: '', arrivedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+      reopen(c);
+    }
   }
   function setSupplier(s, c, it, supplier) {
     const before = it.supplier;
@@ -277,25 +309,25 @@
     ensurePurchase(s, c, supplier);
     // Nevyužitá prázdná objednávka u předchozího dodavatele zmizí, rozjednaná zůstává.
     if (before !== supplier && !c.items.some((x) => x.supplier === before)) {
-      c.purchases = c.purchases.filter((p) => p.supplier !== before || p.orderedOn || p.invoiceNo || p.dueOn || p.arrivedOn || p.note);
+      c.purchases = c.purchases.filter((p) => p.supplier !== before || p.orderedOn || invoiced(p) || p.dueOn || p.arrivedOn || p.note);
     }
   }
   const itemsOf = (c, p) => c.items.filter((i) => i.supplier === p.supplier);
-  const pending = (p) => !p.orderedOn && !p.invoiceNo && !p.arrivedOn;
+  const pending = (p) => !p.orderedOn && !invoiced(p) && !p.arrivedOn;
   /** Zaměřená zakázka, na které ještě zbývá něco objednat. */
   const toOrder = (c) => Boolean(c.steps.zamereno) && !c.steps.fap && !c.steps.montaz && !c.steps.dokonceno && (!c.steps.objednano || c.purchases.some(pending) || c.items.some((i) => !i.supplier && c.purchases.length));
 
-  /** Čísla faktur k jedné zakázce, každý dodavatel má svoje. Vrací, kolik se jich zapsalo. */
-  function invoiceEach(s, c, numberFor, date) {
-    let n = 0;
+  /** Které faktury k zakázce už přišly. marks: id nákupu → { invoiceNo, invoiceOn }, nebo null, když se na ni čeká. */
+  function setInvoices(s, c, marks) {
     for (const p of c.purchases) {
-      const invoiceNo = p.invoiceNo ? '' : numberFor(p);
-      if (!invoiceNo) continue;
-      Object.assign(p, { invoiceNo, invoiceOn: date });
-      log(s, c, `Faktura dodavatele ${s.suppliers.find((x) => x.id === p.supplier).name}: ${invoiceNo}`);
-      n++;
+      const m = marks[p.id];
+      if (m === undefined) continue;
+      const [invoiceNo, invoiceOn] = m ? [m.invoiceNo, m.invoiceOn || today()] : ['', ''];
+      if (p.invoiceNo === invoiceNo && p.invoiceOn === invoiceOn) continue;
+      Object.assign(p, { invoiceNo, invoiceOn });
+      log(s, c, `Faktura dodavatele ${s.suppliers.find((x) => x.id === p.supplier).name}: ${m ? invoiceNo || `přišla ${d(invoiceOn)}` : 'zatím nepřišla'}`);
     }
-    return n;
+    syncPurchases(s, c);
   }
   /** Jedna faktura dodavatele k objednávkám z více zakázek najednou. */
   function invoiceMany(s, supplier, invoiceNo, invoiceOn, ids, arrived) {
@@ -333,6 +365,10 @@
     if (c.steps.dokonceno) return ['Dokončeno', 'done'];
     const last = stage(c);
     const early = c.steps.zaplaceno ? ', zaplaceno' : '';
+    const keys = Object.keys(STEPS[c.section]);
+    for (const [k, label] of [['objednano', 'Objednáno'], ['fap', 'Faktury']]) {
+      if (partial(c, k) && keys.indexOf(last) <= keys.indexOf(k)) return [`${label} ${partial(c, k)}${early}`, 'part'];
+    }
     if (!last) return early ? ['Zaplaceno předem', 'run'] : ['Nové', 'new'];
     if (last === 'termin') return [`Montáž ${d(c.steps.termin)}${early}`, 'plan'];
     return [STEPS[c.section][last] + early, 'run'];
@@ -435,7 +471,7 @@
       }
       if (!planDone(c) && !c.steps.fap) {
         const rows = c.purchases.length ? c.purchases : [{ orderedOn: c.steps.objednano }];
-        const waits = rows.filter((p) => p.orderedOn && !p.invoiceNo && !p.arrivedOn).map((p) => [p.dueOn || addDays(p.orderedOn, dodani), p]).filter(([due]) => due < now).sort()[0];
+        const waits = rows.filter((p) => p.orderedOn && !invoiced(p) && !p.arrivedOn).map((p) => [p.dueOn || addDays(p.orderedOn, dodani), p]).filter(([due]) => due < now).sort()[0];
         if (waits) add('dodani', waits[0], `Zboží nedorazilo, objednáno ${d(waits[1].orderedOn)}`);
       }
       if (c.steps.fav && !c.steps.zaplaceno && !c.free && invoiceDue(s, c) < now) add('splatnost', invoiceDue(s, c), `Faktura po splatnosti ${d(invoiceDue(s, c))}`);
@@ -668,12 +704,16 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
       return c;
     };
     // Žaluzie a vrata na jedné zakázce, každé od jiného dodavatele.
-    const mixed = () => {
-      const c = add('zakazka', SAMPLE_GOODS[6], 3, 1);
+    const mixed = (age, waiting) => {
+      const c = add('zakazka', SAMPLE_GOODS[6], age, 1);
       const it = { id: newId(s), category: 'vnitrni', subtype: '', name: 'Horizontální žaluzie', place: 'kuchyň', width: 1200, height: 1350, qty: 2, note: '', supplier: 0, form: 0, params: {} };
       c.items.push(it);
       sampleMeasure(s, it);
       if (supplier('Climax')) setSupplier(s, c, it, supplier('Climax'));
+      if (!waiting || c.purchases.length < 2) return;
+      // Objednáno u obou, faktura zatím přišla jen od jednoho.
+      setStep(s, c, 'objednano', today(1 - age));
+      setInvoices(s, c, { [c.purchases[0].id]: { invoiceNo: '1040', invoiceOn: today(-1) } });
     };
     const G = SAMPLE_GOODS, H = SAMPLE_HORRMAN, V = SAMPLE_SERVICE;
 
@@ -686,7 +726,8 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
       .forEach(([age, done], i) => add('servis', V[i % 6], age, done, done >= 4 ? null : [-2, 0, 1, 3, -1, 2, 6, 4, null][i % 9], i % 2 === 1));
     [[20, 3], [17, 3], [13, 2], [11, 2], [9, 2], [7, 1], [6, 1], [5, 0], [3, 1], [2, 0], [1, 0], [1, 0], [0, 0], [0, 0]]
       .forEach(([age, done], i) => add('poptavka', i % 5 === 4 ? H[0] : i % 5 === 3 ? V[i % 6] : G[(i * 3) % 8], age, done, done >= 2 || age === 5 ? null : [1, 2, 4, 5][i % 4]));
-    mixed();
+    mixed(3);
+    mixed(6, true);
     // Od každého hlídání jeden příklad do přehledu.
     const fresh = s.cases.slice(first);
     const late = fresh.find((c) => c.steps.objednano && !c.steps.fap && c.purchases.length);
@@ -703,7 +744,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, invoiceEach, needsPlan, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, invoiced, partial, needsPlan, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, filters, search, texts, wordsOf, addSamples,

@@ -46,7 +46,7 @@ test('faktura dodavatele se odškrtne, až přijdou všechny', () => {
   const c = make(s, 'zakazka');
   c.purchases.push(buy(s, s.suppliers[0].id, '2026-02-01', '8009', '2026-02-10'), buy(s, s.suppliers[1].id, '2026-02-02'));
   M.syncPurchases(s, c);
-  eq(M.status(c)[0], 'Objednáno');
+  eq(M.status(c)[0], 'Faktury 1 ze 2');
   eq(ids(s, 'zakazka', { stav: 'fap' }), [c.id]);
   Object.assign(c.purchases[1], { invoiceNo: '990', invoiceOn: '2026-02-20' });
   M.syncPurchases(s, c);
@@ -99,14 +99,14 @@ test('hledání prochází všechen text', () => {
 test('ukázková data jdou založit', () => {
   const s = M.emptyState();
   M.addSamples(s);
-  eq(s.cases.length, 59);
+  eq(s.cases.length, 60);
   for (const k of ['poptavka', 'zakazka', 'horrman', 'servis']) eq(M.search(s, k, {}).length > 5, true);
   for (const stav of ['zamerit', 'objednat', 'fap', 'planovat', 'montaz', 'fakturovat', 'nezaplaceno', 'hotove', 'zrusene']) eq(M.search(s, '', { stav }).length > 0, true);
   eq(['dodani', 'ozvat', 'servis', 'splatnost'].every((k) => M.watch(s).some((w) => w.kind === k)), true);
   for (const kat of Object.keys(M.CATEGORIES)) eq(M.search(s, '', { kat }).length > 3, true);
   for (const c of s.cases) for (const x of [c.receivedOn, ...Object.entries(c.steps).filter(([k]) => k !== 'termin').map(([, v]) => v)]) eq(x <= M.today(), true);
   M.addSamples(s); // podruhé nesmí narazit na obsazená čísla
-  eq(new Set(s.cases.map(M.numberOf)).size, 118);
+  eq(new Set(s.cases.map(M.numberOf)).size, 120);
 });
 
 test('kalendář: přesun a kolize', () => {
@@ -297,10 +297,36 @@ test('každý dodavatel v zakázce má svoji fakturu', () => {
   M.ensurePurchase(s, c, a.id);
   M.ensurePurchase(s, c, b.id);
   const [pa, pb] = c.purchases;
-  eq(M.invoiceEach(s, c, (p) => (p === pa ? '11' : ''), '2026-05-01'), 1);
+  M.setStep(s, c, 'objednano', '2026-04-20');
+  M.setInvoices(s, c, { [pa.id]: { invoiceNo: '11', invoiceOn: '2026-05-01' }, [pb.id]: null });
+  eq([pa.invoiceNo, c.steps.fap, M.partial(c, 'fap'), M.status(c)], ['11', undefined, '1 ze 2', ['Faktury 1 ze 2', 'part']]);
+  eq([M.nextStep(c), ids(s, '', { stav: 'fap' })], ['fap', [c.id]]);
+  M.setInvoices(s, c, { [pb.id]: { invoiceNo: '', invoiceOn: '2026-05-04' } }); // číslo se může doplnit později
+  eq([c.steps.fap, M.partial(c, 'fap'), M.status(c)[1]], ['2026-05-04', '', 'run']);
+  M.setInvoices(s, c, { [pa.id]: null });
+  eq([pa.invoiceOn, c.steps.fap, M.partial(c, 'fap')], ['', undefined, '1 ze 2']);
+});
+
+test('částečně objednaná zakázka', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  c.purchases = [];
+  M.ensurePurchase(s, c, s.suppliers[0].id);
+  M.setStep(s, c, 'objednano', '2026-04-20');
+  M.ensurePurchase(s, c, s.suppliers[1].id);
+  eq([c.steps.objednano, M.nextStep(c), M.status(c)], [undefined, 'zamereno', ['Objednáno 1 ze 2', 'part']]);
+  M.setStep(s, c, 'objednano', '2026-04-22');
+  eq([M.partial(c, 'objednano'), c.purchases.map((p) => p.orderedOn)], ['', ['2026-04-20', '2026-04-22']]);
+});
+
+test('dřív odškrtnuté faktury bez čísla zůstanou hotové', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  c.purchases = [];
+  M.ensurePurchase(s, c, s.suppliers[0].id);
+  c.steps = { objednano: '2026-05-01', fap: '2026-05-02' };
+  delete s.invoicesLinked;
+  M.upgrade(s);
   M.syncPurchases(s, c);
-  eq([pa.invoiceNo, pb.invoiceNo, c.steps.fap], ['11', '', undefined]);
-  M.invoiceEach(s, c, () => '22', '2026-05-04');
-  M.syncPurchases(s, c);
-  eq([pa.invoiceNo, pb.invoiceNo, c.steps.fap], ['11', '22', '2026-05-04']);
+  eq([c.steps.fap, c.purchases[0].invoiceOn], ['2026-05-02', '2026-05-02']);
 });
