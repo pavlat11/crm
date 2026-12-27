@@ -123,6 +123,7 @@
       }
       // Dřív šel krok odškrtnout i bez zapsaných faktur. Co je hotové, zůstane hotové.
       if (!s.invoicesLinked && c.steps.fap) c.purchases.forEach((p) => { p.invoiceOn ||= c.steps.fap; });
+      if (!s.ordersLinked) c.purchases.forEach((p) => { p.orderedOn ||= c.steps.objednano || p.invoiceOn || p.arrivedOn || ''; });
       c.free ??= false;
       // Dřív se Dokončeno odškrtávalo zvlášť, hotová práce se z něj převezme.
       if (c.steps.dokonceno) c.steps.montaz ??= c.steps.dokonceno;
@@ -134,7 +135,7 @@
       c.invoiceDue ??= '';
       c.snooze ??= {};
     }
-    s.invoicesLinked = true;
+    s.invoicesLinked = s.ordersLinked = true;
     return s;
   }
 
@@ -258,7 +259,7 @@
     // Splněné zaměření uvolní termín, aby nezůstalo viset jako nesplněná montáž.
     if (step === 'zamereno' && c.section !== 'servis' && !c.steps.termin && c.plannedOn && c.plannedOn <= date) Object.assign(c, { plannedOn: '', plannedTime: '', plannedHours: 0 });
     if (step === 'objednano') c.purchases.forEach((p) => { p.orderedOn ||= date; });
-    if (step === 'fap') c.purchases.forEach((p) => { p.invoiceOn ||= date; });
+    if (step === 'fap') c.purchases.forEach((p) => { p.invoiceOn ||= date; p.orderedOn ||= date; });
     log(s, c, `${label} ${d(date)}`);
   }
 
@@ -276,9 +277,10 @@
   }
   /** Krok přestane být hotový, když se ukáže, že u některého dodavatele chybí. */
   function reopen(c) {
-    if (c.steps.objednano && partial(c, 'objednano')) delete c.steps.objednano;
-    const [n, all] = progress(c, 'fap');
-    if (n < all) delete c.steps.fap;
+    for (const step of ['objednano', 'fap']) {
+      const [n, all] = progress(c, step);
+      if (n < all) delete c.steps[step];
+    }
   }
 
   /** Objednávka a faktura dodavatele jsou hotové, až když je mají všechny nákupy. */
@@ -299,7 +301,8 @@
   /** Každý dodavatel, od kterého se na zakázce něco bere, má svou objednávku. */
   function ensurePurchase(s, c, supplier) {
     if (supplier && !c.purchases.some((p) => p.supplier === supplier)) {
-      c.purchases.push({ id: newId(s), supplier, orderedOn: '', dueOn: '', arrivedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
+      const first = c.purchases.length ? {} : c.steps; // krok odškrtnutý ještě bez dodavatele platí pro prvního
+      c.purchases.push({ id: newId(s), supplier, orderedOn: first.objednano ?? '', dueOn: '', arrivedOn: '', invoiceNo: '', invoiceOn: first.fap ?? '', note: '' });
       reopen(c);
     }
   }
@@ -313,9 +316,18 @@
     }
   }
   const itemsOf = (c, p) => c.items.filter((i) => i.supplier === p.supplier);
-  const pending = (p) => !p.orderedOn && !invoiced(p) && !p.arrivedOn;
+  const pending = (p) => !p.orderedOn;
   /** Zaměřená zakázka, na které ještě zbývá něco objednat. */
   const toOrder = (c) => Boolean(c.steps.zamereno) && !c.steps.fap && !c.steps.montaz && !c.steps.dokonceno && (!c.steps.objednano || c.purchases.some(pending) || c.items.some((i) => !i.supplier && c.purchases.length));
+
+  /** Objednáno u jednoho dodavatele. Prázdné datum objednání zruší. */
+  function setOrdered(s, c, id, date) {
+    const p = c.purchases.find((x) => x.id === id);
+    if (!p) throw new UserError('Dodavatel už v zakázce není.');
+    p.orderedOn = date;
+    log(s, c, `${date ? 'Objednáno' : 'Zrušeno objednání'}: ${s.suppliers.find((x) => x.id === p.supplier).name}`);
+    syncPurchases(s, c);
+  }
 
   /** Které faktury k zakázce už přišly. marks: id nákupu → { invoiceNo, invoiceOn }, nebo null, když se na ni čeká. */
   function setInvoices(s, c, marks) {
@@ -325,6 +337,7 @@
       const [invoiceNo, invoiceOn] = m ? [m.invoiceNo, m.invoiceOn || today()] : ['', ''];
       if (p.invoiceNo === invoiceNo && p.invoiceOn === invoiceOn) continue;
       Object.assign(p, { invoiceNo, invoiceOn });
+      p.orderedOn ||= invoiceOn; // co přišlo, muselo být objednané
       log(s, c, `Faktura dodavatele ${s.suppliers.find((x) => x.id === p.supplier).name}: ${m ? invoiceNo || `přišla ${d(invoiceOn)}` : 'zatím nepřišla'}`);
     }
     syncPurchases(s, c);
@@ -336,6 +349,7 @@
     if (!hit.length) throw new UserError('Zaškrtněte aspoň jednu zakázku.');
     for (const [c, p] of hit) {
       Object.assign(p, { invoiceNo, invoiceOn }, arrived && !p.arrivedOn ? { arrivedOn: invoiceOn } : {});
+      p.orderedOn ||= invoiceOn;
       log(s, c, `Faktura dodavatele ${s.suppliers.find((x) => x.id === supplier).name}: ${invoiceNo}`);
       syncPurchases(s, c);
     }
@@ -744,7 +758,7 @@ zamerit: ['K zaměření', (c) => job(c) && open(c) && !c.steps.zamereno && !c.s
   }
 
   const api = {
-    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, invoiced, partial, needsPlan, town, place, nearby,
+    FORMS, parseFields, missing, ensurePurchase, setSupplier, itemsOf, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, filters, search, texts, wordsOf, addSamples,

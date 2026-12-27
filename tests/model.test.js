@@ -330,3 +330,21 @@ test('dřív odškrtnuté faktury bez čísla zůstanou hotové', () => {
   M.syncPurchases(s, c);
   eq([c.steps.fap, c.purchases[0].invoiceOn], ['2026-05-02', '2026-05-02']);
 });
+
+test('objednání u dodavatele jde zrušit', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  c.purchases = [];
+  M.ensurePurchase(s, c, s.suppliers[0].id);
+  M.ensurePurchase(s, c, s.suppliers[1].id);
+  const [a, b] = c.purchases;
+  M.setOrdered(s, c, a.id, '2026-05-01');
+  eq([c.steps.objednano, M.partial(c, 'objednano')], [undefined, '1 ze 2']);
+  M.setOrdered(s, c, b.id, '2026-05-02');
+  eq(c.steps.objednano, '2026-05-02');
+  M.setInvoices(s, c, { [a.id]: { invoiceNo: '7', invoiceOn: '2026-05-03' } });
+  M.setOrdered(s, c, a.id, ''); // jde i u toho, komu už přišla faktura
+  eq([c.steps.objednano, M.pending(a), a.invoiceNo], [undefined, true, '7']);
+  M.setOrdered(s, c, b.id, '');
+  eq([c.steps.objednano, M.partial(c, 'objednano')], [undefined, '']);
+});
