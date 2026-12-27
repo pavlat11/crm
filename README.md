@@ -1,4 +1,4 @@
-# Janajanu CRM
+# Firma Janů CRM
 
 Evidence poptávek, zakázek, zakázek Hörmann a servisu. Funguje v prohlížeči na počítači i v mobilu.
 

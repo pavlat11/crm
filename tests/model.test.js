@@ -69,6 +69,18 @@ test('nezaplacené a hledání', () => {
   eq(ids(s, 'zakazka', { kat: 'vrata', typ: 'montaz', stav: 'vse' }), []);
 });
 
+test('hledání prochází všechen text', () => {
+  const s = M.emptyState();
+  const c = make(s, 'horrman', { phone: '601 000 001', users: [s.users[2].id] });
+  make(s, 'zakazka');
+  c.items.push({ category: 'vnitrni', subtype: '', name: 'Roleta', place: 'ložnice', width: 900, height: 1400, qty: 1, note: 'vrtat do překladu' });
+  c.payments.push({ id: 99, date: M.today(), amount: 5000, method: 'hotove', note: 'záloha' });
+  M.log(s, c, 'Klíče u souseda', 'poznamka');
+  for (const q of ['prekladu', 'LOZNICE', 'klice soused', 'zaloha', 'monter b', '601000001', '601 000 001', '900 1400', 'hormann']) eq(ids(s, '', { q }), [c.id]);
+  eq(ids(s, '', { q: 'nesmysl' }), []);
+  eq(M.search(s, '', { q: '1' })[0].section, 'zakazka'); // přesné číslo první
+});
+
 test('ukázková data jdou založit', () => {
   const s = M.emptyState();
   M.addSamples(s);

@@ -203,16 +203,31 @@
     };
   }
 
-  function haystack(s, c) {
+  /** Všechen text záznamu po polích: [kde, text]. Z historie jen ručně psané poznámky, ne automatické zápisy. */
+  function texts(s, c) {
     const sup = (id) => s.suppliers.find((x) => x.id === id)?.name;
-    return fold([numberOf(c), c.seq, c.inqSeq && formatNumber('poptavka', c.inqYear, c.inqSeq), c.customer, c.contact, c.phone.replace(/\s/g, ''),
-      c.email, c.address, c.description, c.invoiceNo, ...c.items.flatMap((i) => [i.name, i.place, i.note]),
-      ...c.purchases.flatMap((p) => [sup(p.supplier), p.invoiceNo])].join(' '));
+    const user = (id) => s.users.find((x) => x.id === id)?.name;
+    const kind = (x) => [CATEGORIES[x.category], SUBTYPES[x.subtype]].filter(Boolean).join(' ');
+    return [
+      ['Číslo', [numberOf(c), c.inqSeq && formatNumber('poptavka', c.inqYear, c.inqSeq)].filter(Boolean).join(' ')],
+      ['Zákazník', c.customer], ['Kontaktní osoba', c.contact], ['Telefon', c.phone], ['E-mail', c.email], ['Adresa', c.address],
+      ['Požadavek', c.description], ['Sekce', SECTIONS[c.section].one], ['Kategorie', kind(c)], ['Stav', status(c)[0]],
+      ['Vydaná faktura', c.invoiceNo], ['Termín', c.plannedOn && d(c.plannedOn)], ['Cena', c.price ? String(c.price) : ''],
+      ...c.users.map((id) => ['Montér', user(id)]),
+      ...c.items.flatMap((i) => [['Produkt', [i.name, i.place].filter(Boolean).join(', ')], ['Kategorie', kind(i)],
+        ['Rozměr', i.width || i.height ? `${i.width ?? '?'} × ${i.height ?? '?'}` : ''], ['Poznámka k produktu', i.note]]),
+      ...c.purchases.flatMap((p) => [['Dodavatel', sup(p.supplier)], ['Faktura dodavatele', p.invoiceNo], ['Poznámka k objednávce', p.note]]),
+      ...c.payments.flatMap((p) => [['Platba', String(p.amount)], ['Poznámka k platbě', p.note]]),
+      ...c.events.filter((e) => e.kind === 'poznamka').map((e) => ['Poznámka', e.text]),
+    ].filter(([, t]) => t);
   }
+  const wordsOf = (q) => fold(q).split(/\s+/).filter(Boolean);
+  const haystack = (s, c) => fold([...texts(s, c).map(([, t]) => t), c.phone.replace(/\s/g, '')].join(' '));
 
   /** Hledání bez zvoleného stavu prochází všechno, i dokončené. */
   function search(s, section, f = {}) {
-    const words = fold(f.q).split(/\s+/).filter(Boolean);
+    const words = wordsOf(f.q);
+    const exact = (c) => (words.length === 1 && fold(numberOf(c)) === words[0] ? 1 : 0);
     const defs = filters(section);
     const test = defs[f.stav]?.[1] ?? (words.length ? () => true : defs.aktivni[1]);
     const inCategory = (x) => x.category === f.kat && (f.kat !== 'vrata' || !f.typ || x.subtype === f.typ);
@@ -225,7 +240,7 @@
       if (!words.length) return true;
       const hay = haystack(s, c);
       return words.every((w) => hay.includes(w));
-    }).sort((a, b) => (section
+    }).sort((a, b) => exact(b) - exact(a) || (section
       ? (b.year ?? b.inqYear) - (a.year ?? a.inqYear) || (b.seq ?? b.inqSeq) - (a.seq ?? a.inqSeq)
       : b.receivedOn.localeCompare(a.receivedOn) || b.id - a.id));
   }
@@ -328,7 +343,7 @@
 
   const api = {
     SECTIONS, CATEGORIES, SUBTYPES, METHODS, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
-    find, log, saveCase, convert, setStep, syncPurchases, addPayment, paid, status, filters, search, addSamples,
+    find, log, saveCase, convert, setStep, syncPurchases, addPayment, paid, status, filters, search, texts, wordsOf, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CRM = api;
