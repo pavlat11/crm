@@ -195,6 +195,9 @@
     else delete c.steps.dokonceno;
   }
 
+  /** Co zakázce chybí, aby se sama uzavřela jako vyřízená. */
+  const lacks = (c) => (c.steps.dokonceno ? '' : !c.steps.montaz ? 'montáž' : 'platba');
+
   /** plannedKind = co se v termínu dělá, extra = další a minulé návštěvy, again = nedokončeno a čeká na nový termín. */
   const NEW_FIELDS = { plannedKind: '', extra: [], again: null, pay: '', cancelReason: '', cancelledOn: '', origin: 0, claim: false, part: null, complaints: [], payments: [], paidAuto: false, deposit: null };
   /** Servis nemá zaměření, fakturaci ani placení jako kroky. Co bylo rozdělané, se přenese do nových stavů. */
@@ -844,7 +847,7 @@
   function status(c) {
     if (c.cancelled) return ['Zrušeno', 'off'];
     if (c.section === 'servis' && c.steps.montaz) return ['Vyřešeno', 'done'];
-    if (c.steps.dokonceno) return ['Dokončeno', 'done'];
+    if (c.steps.dokonceno) return ['Vyřízeno', 'done'];
     if (c.again && !c.plannedOn && !c.steps.montaz) return ['Přijet znovu', 'part'];
     if (c.section === 'servis') {
       const now = serviceState(c);
@@ -1199,7 +1202,7 @@
   /** Vyřízené: dokončené a zrušené. V pracovních seznamech nejsou, mají vlastní stránku. */
   const CLOSED = {
     vyrizene: ['Všechny vyřízené', (c) => !open(c)],
-    hotove: ['Dokončené', (c) => job(c) && c.steps.dokonceno && !c.cancelled],
+    hotove: ['Hotové', (c) => job(c) && c.steps.dokonceno && !c.cancelled],
     zrusene: ['Zrušené', (c) => c.cancelled],
   };
   const closedOn = (c) => (open(c) ? '' : !c.cancelled ? c.steps.dokonceno : c.cancelledOn || (c.events.map((e) => e.at.slice(0, 10)).sort().at(-1) ?? c.receivedOn));
@@ -1516,7 +1519,7 @@
   }
 
   const api = {
-    FORMS, TURNS, turn, goodsComing, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, TURNS, turn, lacks, goodsComing, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,

@@ -274,7 +274,7 @@ test('zakázka se uzavře po montáži a zaplacení', () => {
   M.setStep(s, c, 'objednano', M.today(-4));
   eq([M.status(c)[0], M.nextStep(c)], ['Objednáno, zaplaceno', 'fap']);
   M.setStep(s, c, 'montaz', M.today(-1));
-  eq([M.status(c)[0], M.nextStep(c), c.steps.dokonceno], ['Dokončeno', '', M.today(-1)]);
+  eq([M.status(c)[0], M.nextStep(c), c.steps.dokonceno], ['Vyřízeno', '', M.today(-1)]);
   M.setStep(s, c, 'zaplaceno', null);
   eq([M.status(c)[0], M.nextStep(c), ids(s, '', { stav: 'hotove' })], ['Namontováno', 'fav', []]);
   const w = make(s, 'servis');
