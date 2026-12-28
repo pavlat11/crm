@@ -717,3 +717,52 @@ test('nedokončeno: servis i zakázka čekají na nový termín', () => {
   M.plan(s, z, { date: M.today(3) }, true);
   eq([M.comesBack(z), z.steps.termin], [false, M.today(3)]);
 });
+
+test('na koho se čeká', () => {
+  const s = M.emptyState();
+  const who = (c) => { const t = M.turn(c); return [t.who, t.what]; };
+  const p = make(s, 'poptavka');
+  eq(who(p), ['my', 'Ozvat se zákazníkovi']);
+  M.setStep(s, p, 'kontakt', M.today());
+  eq(who(p), ['my', 'Domluvit zaměření']);
+  M.setStep(s, p, 'zamereno', M.today());
+  eq(who(p), ['my', 'Poslat nabídku']);
+  M.setStep(s, p, 'nabidka', M.today());
+  eq(who(p), ['zakaznik', 'Rozhodnout o nabídce']);
+
+  const c = make(s, 'zakazka', { price: 10000 });
+  c.items.push({ id: 900, category: 'vnitrni', subtype: '', name: 'Plisé', place: '', width: 900, height: 1400, qty: 1, note: '', supplier: s.suppliers[0].id, form: 0, params: {} });
+  eq(who(c), ['my', 'Domluvit zaměření']);
+  M.setStep(s, c, 'zamereno', M.today());
+  c.purchases.push(buy(s, s.suppliers[0].id));
+  eq(who(c), ['my', 'Objednat u dodavatele']);
+  // Vystavená záloha je na zákazníkovi, po zaplacení je zase řada na nás.
+  M.setDeposit(s, c, { amount: 5000 });
+  eq(who(c), ['my', 'Vystavit zálohu']);
+  M.setDeposit(s, c, { amount: 5000, issuedOn: M.today(), dueOn: M.today(5) });
+  eq(who(c), ['zakaznik', 'Zaplatit zálohu']);
+  M.setPayment(s, c, { on: M.today(), amount: 5000, pay: 'prevodem', note: '' });
+  eq(who(c), ['my', 'Objednat u dodavatele']);
+  M.setOrdered(s, c, c.purchases[0].id, M.today());
+  eq(who(c), ['dodavatel', 'Dodat zboží']);
+  eq([ids(s, 'zakazka', { na: 'dodavatel' }), ids(s, 'zakazka', { na: 'my' })], [[c.id], []]);
+  // Domluvená montáž nic nemění na tom, že zboží chybí. Po termínu je ale potřeba montáž potvrdit.
+  c.plannedOn = M.today(2);
+  eq(who(c)[0], 'dodavatel');
+  c.plannedOn = M.today(-1);
+  eq(who(c), ['my', 'Potvrdit montáž']);
+  c.plannedOn = '';
+  M.setArrived(s, c, c.purchases[0].id, M.today());
+  eq(who(c), ['my', 'Naplánovat montáž']);
+  c.plannedOn = M.today(2);
+  eq(who(c)[0], 'plan');
+  M.setStep(s, c, 'montaz', M.today());
+  eq(M.turn(c).who !== 'plan', true);
+  M.setCancelled(s, c, true, '');
+  eq(who(c), ['', '']);
+
+  const r = make(s, 'servis');
+  eq(who(r), ['my', 'Domluvit termín']);
+  M.setStep(s, r, 'montaz', M.today());
+  eq(who(r), ['', '']);
+});

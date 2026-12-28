@@ -799,6 +799,42 @@
     const keys = Object.keys(STEPS[c.section]).filter((k) => !(PAY.includes(k) && (c.free || c.steps.zaplaceno)));
     return keys[keys.findLastIndex((k) => c.steps[k]) + 1] ?? (c.section !== 'poptavka' && !c.steps.montaz ? 'montaz' : '');
   }
+  /* Na koho se u záznamu právě čeká. */
+  const TURNS = { my: 'Na nás', dodavatel: 'Na dodavatele', zakaznik: 'Na zákazníka', plan: 'Naplánováno' };
+  /** { who, what, step }: na kom to teď je, co má udělat a kterého kroku na ose se to týká. Uzavřený záznam má who prázdné. */
+  function turn(c) {
+    const is = (who, what, step = '') => ({ who, what, step });
+    if (c.cancelled || c.steps.dokonceno) return is('', '');
+    const late = c.plannedOn && c.plannedOn < today();
+    const visit = `${KINDS[kindOf(c)]} ${d(c.plannedOn)}${c.plannedTime ? ` ${c.plannedTime}` : ''}`;
+    if (c.section === 'servis') {
+      if (c.steps.montaz) return toInvoice(c) ? is('my', 'Vystavit fakturu') : is('', '');
+      if (toOrder(c)) return is('my', 'Objednat díl', 'dil');
+      if (waitsPart(c)) return is('dodavatel', 'Dodat díl', 'dil');
+      if (comesBack(c)) return is('my', 'Domluvit nový termín', 'plan');
+      return !c.plannedOn ? is('my', 'Domluvit termín') : late ? is('my', 'Potvrdit opravu', 'plan') : is('plan', visit, 'plan');
+    }
+    if (c.section === 'poptavka') {
+      if (c.steps.nabidka) return is('zakaznik', 'Rozhodnout o nabídce', 'nabidka');
+      if (c.steps.zamereno) return is('my', 'Poslat nabídku', 'nabidka');
+      if (c.plannedOn) return late ? is('my', 'Potvrdit zaměření', 'zamereno') : is('plan', visit, 'zamereno');
+      return c.steps.kontakt ? is('my', 'Domluvit zaměření', 'zamereno') : is('my', 'Ozvat se zákazníkovi', 'kontakt');
+    }
+    const next = nextStep(c);
+    if (!c.steps.montaz) {
+      if (comesBack(c)) return is('my', 'Domluvit nový termín', 'termin');
+      if (depositDue(c) && !c.steps.objednano) return is('my', 'Vystavit zálohu', 'zaloha');
+      if (depositState(c) === 'vystavena' && c.steps.zamereno && !c.steps.objednano) return is('zakaznik', 'Zaplatit zálohu', 'zaloha');
+      if (toOrder(c)) return is('my', c.steps.objednano ? 'Objednat zbývající' : 'Objednat u dodavatele', 'objednano');
+      if (late && kindOf(c) === 'montaz') return is('my', 'Potvrdit montáž', 'montaz');
+      if (goodsComing(c)) return is('dodavatel', c.complaints.some(blocks) ? 'Dodat reklamovaný kus' : 'Dodat zboží', next === 'fap' ? 'fap' : 'dorazilo');
+      if (c.plannedOn) return late ? is('my', kindOf(c) === 'montaz' ? 'Potvrdit montáž' : 'Potvrdit zaměření', DONE_STEP[kindOf(c)]) : is('plan', visit, DONE_STEP[kindOf(c)]);
+      return next === 'zamereno' ? is('my', 'Domluvit zaměření', next) : is('my', 'Naplánovat montáž', 'termin');
+    }
+    return next === 'fav' ? is('my', 'Vystavit fakturu', next) : next === 'zaplaceno' ? is('zakaznik', partPaid(c) ? 'Doplatit' : 'Zaplatit', next) : is('', '');
+  }
+  /** Objednané zboží nebo reklamovaný kus je ještě u dodavatele. */
+  const goodsComing = (c) => !c.steps.montaz && (c.complaints.some(blocks) || (c.purchases.length ? c.purchases.some((p) => p.orderedOn && !p.arrivedOn && !p.stornoOn) : Boolean(c.steps.objednano && !c.steps.dorazilo && !c.steps.fap)));
   function setFree(s, c, free) {
     c.free = free;
     syncDone(c);
@@ -1236,6 +1272,7 @@
       if (f.kat && !inCategory(c) && !c.items.some(inCategory)) return false;
       if (f.kdo && !c.users.includes(Number(f.kdo)) && !c.extra.some((e) => !e.done && e.users.includes(Number(f.kdo)))) return false;
       if (f.platba && c.pay !== f.platba) return false;
+      if (TURNS[f.na] && turn(c).who !== f.na) return false;
       if (f.dod && !c.purchases.some((p) => p.supplier === Number(f.dod))) return false;
       if (!words.length) return true;
       const hay = haystack(s, c);
@@ -1479,7 +1516,7 @@
   }
 
   const api = {
-    FORMS, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, TURNS, turn, goodsComing, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,
