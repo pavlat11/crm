@@ -1158,7 +1158,7 @@ function claimRows() {
 }
 /** Reklamace zákazníka v jeho kartě: řádek se stavem, po rozbalení osa a tlačítka jako na stránce Reklamace. */
 function customerClaims(claims) {
-  return h`<section class="card gap myclaims" id="reklamacezakaznika"><h2>Reklamace</h2>${claims.map((r) => {
+  return h`<section class="card hc myclaims ${claims.some((r) => !r.path.over) ? 'hot' : ''}" id="reklamacezakaznika">${headed('reklamace', 'Reklamace')}${claims.map((r) => {
     const key = `karta-${r.c.id}-${r.x?.id ?? 'servis'}`;
     const where = r.side === 'dodavatel' ? supplierName(r.x.supplier) : 'Reklamuje u nás';
     const last = r.path.over ? r.solved || r.path.since : r.path.since;
@@ -1439,18 +1439,18 @@ function pageCustomer(key) {
   const records = x.cases.filter((c) => !c.claim);
   const claimBox = claims.length ? customerClaims(claims) : '';
   const info = (label, value) => (value ? h`<div><dt>${label}</dt><dd>${value}</dd></div>` : '');
-  return ['zakaznici', h`<header class="casehead"><div class="ch-top"><div><p class="crumb"><a href="${listHref('zakaznici')}">Zákazníci</a></p><h1>${x.customer}</h1>${waiting ? h`<button class="pill part openclaims" data-jump="reklamacezakaznika">${countOf(waiting, 'otevřená reklamace', 'otevřené reklamace', 'otevřených reklamací')}</button>` : ''}</div>
+  return ['zakaznici', h`<header class="casehead"><div class="ch-top"><div><p class="crumb"><a href="${listHref('zakaznici')}">Zákazníci</a></p><h1>${x.customer}</h1>${waiting ? h`<button class="rek openclaims" data-jump="reklamacezakaznika">${icon('reklamace')}${countOf(waiting, 'otevřená reklamace', 'otevřené reklamace', 'otevřených reklamací')}</button>` : ''}</div>
       <dl class="money"><div><dt>Zakázky a servisy</dt><dd>${jobs.length}</dd></div></dl>
       <div class="actions"><button class="btn primary" data-open="proneho">${icon('plus')}Nový záznam</button><button class="btn" data-open="kontakt">Upravit kontakt</button></div></div></header>
     <dialog id="proneho"><h2>Co chcete založit?</h2><div class="choices">${map(SECTIONS, (k, s) => h`<a href="${href(`nova/${k}`, { z: key })}">${icon(k)}${s.one}</a>`)}</div>${closeBtn}</dialog>
     <dialog id="kontakt"><form data-do="kontakt" data-key="${key}"><h2>Upravit kontakt</h2><p class="hint">Změní se ve všech záznamech zákazníka. Adresu upravíte u konkrétní zakázky.</p>${field('Jméno nebo firma', 'customer', x.customer, 'required maxlength="300"')}<div class="grid2">${field('Telefon', 'phone', x.phone, 'type="tel" maxlength="60"')}${field('E-mail', 'email', x.email, 'type="email" maxlength="200"')}</div>
       <div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>
-    <div class="detail"><aside><section class="card"><h2>Kontakt</h2><dl class="info">${info('Telefon', x.phone && h`<a href="${phoneLink(x)}">${x.phone}</a>`)}${info('E-mail', x.email && h`<a href="#" data-mail="volny" data-row="${x.cases[0].id}">${x.email}</a>`)}${info('Kontakt', x.contact)}
+    <div class="detail"><aside><section class="card hc">${headed('zakaznici', 'Kontakt')}<dl class="info">${info('Telefon', x.phone && h`<a href="${phoneLink(x)}">${x.phone}</a>`)}${info('E-mail', x.email && h`<a href="#" data-mail="volny" data-row="${x.cases[0].id}">${x.email}</a>`)}${info('Kontakt', x.contact)}
         ${[...new Set(x.cases.map((c) => c.address).filter(Boolean))].map((a) => info('Adresa', h`<a target="_blank" rel="noopener noreferrer" href="${mapLink({ address: a })}">${a}</a>`))}</dl></section>
-      <section class="card"><h2>Pravidelný servis</h2>${services.length ? services.map(([due, c]) => h`<div class="line"><div><b>${dayName(due)}</b><small>${goods(c) || catLabel(c)}, ${CRM.numberOf(c)}</small></div><button class="btn small" data-do="novyservis" data-row="${c.id}">Založit</button></div>`) : h`<p class="empty">Nic se nehlídá. Interval nastavíte v detailu zakázky.</p>`}</section></aside>
-    <div>${waiting ? claimBox : ''}${records.length ? h`<section class="history"><h2 class="over">Zakázky, poptávky a servisy</h2>${jobList(records, null, [])}</section>` : ''}${waiting ? '' : claimBox}
-      ${installed.length ? h`<section class="card gap"><h2>Co má namontováno</h2><ul class="parts">${installed.map(([it, c]) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b> <small>${[it.place, d(planEnd(c))].filter(Boolean).join(', ')}</small></span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul></section>` : ''}
-      ${notes.length ? h`<section class="card gap"><h2>Poznámky</h2><ul class="events">${notes.map(([e, c]) => h`<li><p class="text">${e.text}</p><small>${d(e.at)}, <a href="#/z/${c.id}">${CRM.numberOf(c)}</a></small></li>`)}</ul></section>` : ''}</div></div>`];
+      <section class="card hc">${headed('servis', 'Pravidelný servis')}${services.length ? services.map(([due, c]) => h`<div class="line"><div><b>${dayName(due)}</b><small>${goods(c) || catLabel(c)}, ${CRM.numberOf(c)}</small></div><button class="btn small" data-do="novyservis" data-row="${c.id}">Založit</button></div>`) : h`<p class="empty">Nic se nehlídá. Interval nastavíte v detailu zakázky.</p>`}</section></aside>
+    <div>${waiting ? claimBox : ''}${records.length ? h`<section class="history"><h2 class="over hh">${headIcon('zakazka')}<span>Zakázky, poptávky a servisy</span></h2>${jobList(records, null, [])}</section>` : ''}${waiting ? '' : claimBox}
+      ${installed.length ? h`<section class="card hc">${headed('balik', 'Co má namontováno')}<ul class="parts">${installed.map(([it, c]) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b> <small>${[it.place, d(planEnd(c))].filter(Boolean).join(', ')}</small></span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul></section>` : ''}
+      ${notes.length ? h`<section class="card hc">${headed('historie', 'Poznámky')}<ul class="events">${notes.map(([e, c]) => h`<li><p class="text">${e.text}</p><small>${d(e.at)}, <a href="#/z/${c.id}">${CRM.numberOf(c)}</a></small></li>`)}</ul></section>` : ''}</div></div>`];
 }
 const planEnd = (c) => c.steps.montaz || c.steps.dokonceno || '';
 
@@ -1621,7 +1621,7 @@ function itemRow(c, it, n) {
   return h`<article class="item ${more ? 'can' : ''} ${open ? 'open' : ''}" data-key="${key}">
     <div class="ph">${photos.length ? h`${photoThumb(photos[0])}${photos.length > 1 ? h`<em aria-hidden="true">${photos.length}</em>` : ''}` : photoAdd(it.id)}</div>
     <div class="name"><b>${it.name || CATEGORIES[it.category]}</b>${info || more ? h`<small>${info}${info && more ? ' · ' : ''}${more ? h`<button class="spread" data-spread aria-expanded="${open ? 'true' : 'false'}">${more}</button>` : ''}</small>` : ''}
-      ${it.note ? h`<button class="warnnote" data-spread aria-expanded="${open ? 'true' : 'false'}">${icon('pozor')}<span>${it.note}</span></button>` : ''}${c.complaints.some((x) => x.item === it.id && !x.solvedOn) ? h`<span class="pill part">Reklamuje se</span>` : ''}</div>
+      ${it.note ? h`<button class="warnnote" data-spread aria-expanded="${open ? 'true' : 'false'}">${icon('pozor')}<span>${it.note}</span></button>` : ''}${c.complaints.some((x) => x.item === it.id && !x.solvedOn) ? h`<span class="rek">${icon('reklamace')}Reklamuje se</span>` : ''}</div>
     ${it.width || it.height ? h`<span class="size">${num(it.width)} × ${num(it.height)}<small> mm</small></span>` : waits ? h`<a class="size add" href="#/zamerit/${c.id}/${it.id}">Doplnit rozměry</a>` : h`<span class="size none">bez rozměrů</span>`}
     <span class="qty">${it.qty} ks</span><i class="chev" aria-hidden="true"></i>
     <details class="dots"><summary aria-label="Možnosti produktu ${n + 1}" title="Upravit, zaměřit, reklamovat">${DOTS}</summary><div><button data-open="produkt-${it.id}">${icon('upravit')}Upravit</button><a href="#/zamerit/${c.id}/${it.id}">${icon('metr')}Zaměřit</a>${canComplain(c) ? h`<button data-complain="${c.id}" data-pick="${it.id}">${icon('reklamace')}Reklamovat</button>` : ''}</div></details>
@@ -1678,14 +1678,19 @@ const stepOpener = (c, k) => (k === 'termin' ? h`data-plan="${c.id}" data-instal
 const invoiceDay = (c, p) => h`<button class="link" data-arrivals="${c.id}" title="Změnit nebo zrušit">${d(p.invoiceOn)}</button>`;
 /** Které části detailu jsou rozbalené, ať to po uložení zůstane stejné. */
 const folds = new Map();
+/** Ikona v hlavičce karty. Kde má karta svůj krok na ose, je stejná jako tam. */
+const headIcon = (name) => h`<i class="hi">${icon(name)}</i>`;
+const CARD_ICON = { zakaznik: 'zakaznici', realizace: 'kalendar', reklamace: 'reklamace', produkty: 'balik', nakup: 'vozik', platby: 'penezenka', fotky: 'foto', servis: 'servis', historie: 'historie' };
+/** Nadpis karty, která se nesbaluje. */
+const headed = (name, title) => h`<h2 class="hh">${headIcon(name)}<span>${title}</span></h2>`;
 function fold(c, key, title, sum, body, open = false, tone = '') {
   const k = `${c.id}-${key}`;
-  return h`<details class="card fold" data-fold="${k}" ${folds.get(k) ?? open ? 'open' : ''}><summary><b>${title}</b><span class="${tone}">${sum}</span></summary><div>${body}</div></details>`;
+  return h`<details class="card fold" data-fold="${k}" ${folds.get(k) ?? open ? 'open' : ''}><summary>${headIcon(CARD_ICON[key])}<b>${title}</b><span class="${tone}">${sum}</span></summary><div>${body}</div></details>`;
 }
 /** Karta, která je běžně otevřená: v hlavičce může mít tlačítka, sbalená ukáže stručný souhrn. */
 function openCard(c, key, title, sum, body, { cls = '', acts = '', always = false, id = '' } = {}) {
   const k = `${c.id}-${key}`;
-  return h`<details class="card kcard ${cls}" ${id ? raw(`id="${id}"`) : ''} data-fold="${k}" ${folds.get(k) ?? true ? 'open' : ''}><summary><h2>${title}</h2>${sum ? h`<small class="${always ? '' : 'shutonly'}">${sum}</small>` : ''}${acts}</summary>${body}</details>`;
+  return h`<details class="card kcard ${cls}" ${id ? raw(`id="${id}"`) : ''} data-fold="${k}" ${folds.get(k) ?? true ? 'open' : ''}><summary>${headIcon(CARD_ICON[key])}<h2>${title}</h2>${sum ? h`<small class="${always ? '' : 'shutonly'}">${sum}</small>` : ''}${acts}</summary>${cls === 'goods' ? body : h`<div class="kb">${body}</div>`}</details>`;
 }
 /** Políčko objednávky: splněné má zelenou fajfku, chybějící oranžový kroužek a slova. */
 const tick = (done, text) => h`<span class="ck ${done ? '' : 'no'}">${done ? icon('check') : raw('<i></i>')}<span>${text}</span></span>`;
@@ -1995,7 +2000,7 @@ function pageDetail(c) {
     ${c.cancelled && (c.cancelReason || ordered.length) ? h`<section class="card brief"><p class="text"><b>Zrušeno</b>${c.cancelReason || 'bez důvodu'}</p>${CRM.toStorno(c).length ? h`<p class="warnbox">Objednávka u dodavatele ještě platí: ${CRM.toStorno(c).map((p) => supplierName(p.supplier)).join(', ')}</p>` : ''}${ordered.length ? h`<button class="btn small" data-storno="${c.id}">Objednávky u dodavatelů</button>` : ''}</section>` : ''}
     ${c.description || notes.length ? h`<section class="card brief">${c.description ? h`<p class="text"><b>${c.section === 'servis' ? 'Závada' : 'Požadavek'}</b>${c.description}</p>` : ''}
       ${notes.length ? h`<div class="notes"><b>${notes.length > 1 ? 'Poznámky' : 'Poznámka'}</b><div>${noteList(c)}</div></div>` : ''}</section>` : ''}
-    ${c.complaints.length ? openCard(c, 'reklamace', 'Reklamace u dodavatele', openOnes ? `otevřené: ${openOnes}` : 'vyřešeno', c.complaints.map((x) => complaintRow({ c, x })), { cls: 'complaints', id: 'reklamacedod', acts: h`<button class="btn small" data-complain="${c.id}">${icon('plus')}Další</button>` }) : ''}
+    ${c.complaints.length ? openCard(c, 'reklamace', 'Reklamace u dodavatele', openOnes ? `otevřené: ${openOnes}` : 'vyřešeno', c.complaints.map((x) => complaintRow({ c, x })), { cls: `complaints ${openOnes ? 'hot' : ''}`, id: 'reklamacedod', acts: h`<button class="btn small" data-complain="${c.id}">${icon('plus')}Další</button>` }) : ''}
     ${goodsCard(c)}
       ${job || c.purchases.length ? fold(c, 'nakup', 'Objednávky', ordersSum(c)[0], panes.nakup[2], false, ordersSum(c)[1]) : ''}
       ${job ? fold(c, 'platby', 'Platby', paymentsSum(c)[0], paymentsCard(c), false, paymentsSum(c)[1]) : ''}

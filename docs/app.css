@@ -408,6 +408,20 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .warnnote{border:0;font-family:inherit;text-align:left;cursor:inherit}.warnnote>span{min-width:0}.item:not(.open) .warnnote>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}
 .item:not(.open) .warnnote{white-space:normal}.kcard>summary small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media(max-width:480px){.goods>summary .btn .i,.complaints>summary .shutonly{display:none}.goods>summary .btn{padding-inline:12px}}
 .kcard:not(.goods,[open]){padding-block:12px!important}@media(max-width:480px){.complaints>summary h2{margin-right:auto!important}}
-/* Štítek otevřené reklamace. Tmavý, aby se nepletl s barvami stavů ani s „po termínu“. */
-.rek{display:inline-flex;align-items:center;gap:5px;flex:none;width:max-content;padding:2px 9px 2px 6px;border:0;border-radius:5px;background:#3a4450;color:#fff!important;font:650 12.5px/1.45 Inter,sans-serif;text-decoration:none;white-space:nowrap}.rek .i{width:14px;height:14px;color:inherit!important}button.rek{cursor:pointer}:is(button,a).rek:hover{background:var(--deep)}
+/* Štítek otevřené reklamace. Švestkový, aby se nepletl s barvami stavů ani s „po termínu“. */
+.rek{display:inline-flex;align-items:center;gap:5px;flex:none;width:max-content;padding:2px 9px 2px 6px;border:0;border-radius:5px;background:var(--rek);color:#fff!important;font:650 12.5px/1.45 Inter,sans-serif;text-decoration:none;white-space:nowrap}.rek .i{width:14px;height:14px;color:inherit!important}button.rek{cursor:pointer}:is(button,a).rek:hover{background:#5d2a6d}
 .jobs .c1:has(.rek){display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}.jobs .c1:has(.rek) .open{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}.history .jobs .rek{display:none}.ticket .rek{margin-top:6px}#reklamacedod{scroll-margin-top:70px}
+/* Hlavičky karet: ikona, jemný podklad a linka. Barvu má jen karta s otevřenou reklamací, stejnou jako štítek. */
+:root{--rek:#7b3a8e;--head:#f7f8fa}
+.hi{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:#e4e8ec;color:#39424c}.hi .i{width:17px;height:17px;margin:0;color:inherit}
+.detail .card{margin-bottom:16px}.hh{font-size:16px!important}.fold>div:has(>.orders){padding-top:0}.fold .orders>:first-child,.fold .orders>.th+.or,.hc>.parts>li:first-child{border-top:0}.kb>.complaint:first-child{padding-top:0}
+.detail .kcard,.detail .fold{padding:0!important}.kcard>summary,.fold>summary{gap:10px;min-height:50px;padding:9px 18px!important;margin:0!important;background:var(--head);border-radius:calc(var(--r) - 1px)}
+:is(.kcard,.fold)[open]>summary{border-bottom:1px solid var(--line);border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0}:is(.kcard,.fold)>summary:hover{background:#f1f3f5}
+.kb{padding:14px 18px 16px}.fold>div{padding:14px 18px 18px}aside :is(.kcard,.fold)>summary{padding-inline:14px!important}aside .kb{padding:12px 14px 14px}
+.goods>.item:first-of-type,.goods>summary+h3,.goods>summary+.empty{border-top:0!important}
+.hh{display:flex;align-items:center;gap:10px}.detail .hc{padding:0 18px 16px}.detail aside .hc{padding:0 14px 14px}.hc>.hh{min-height:50px;margin:0 -18px 12px!important;padding:9px 18px;background:var(--head);border-bottom:1px solid var(--line);border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0}aside .hc>.hh{margin-inline:-14px!important;padding-inline:14px}
+.history{margin-bottom:16px}.history+.myclaims{margin-top:0}.hc.myclaims{padding-bottom:4px}.myclaims>.hh{margin-bottom:0!important}.myclaims>.hh+details{border-top:0}
+.hot{--line:#e6d3ea;background:#fcf7fd;border-color:#d3b3db}.hot>summary,.hot>.hh{background:#f3e6f6!important}.hot>summary:hover{background:#eedcf2!important}.hot .hi{background:var(--rek);color:#fff}
+.item .rek{margin-top:4px}.openclaims{padding-block:4px}
+@media(max-width:480px){.kcard>summary,.fold>summary{padding-inline:14px!important;gap:9px}.kb,.fold>div{padding-inline:14px}.detail .hc{padding-inline:14px}.hc>.hh{margin-inline:-14px!important;padding-inline:14px}}
+@media(max-width:350px){.goods>summary .btn{padding-inline:9px!important}.goods>summary{gap:6px!important}.goods>summary small{display:none}.goods>summary h2{margin-right:auto!important}}
