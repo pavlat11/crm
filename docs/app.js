@@ -1367,7 +1367,7 @@ function pageCustomer(key) {
     <div class="detail"><aside><section class="card"><h2>Kontakt</h2><dl class="info">${info('Telefon', x.phone && h`<a href="${phoneLink(x)}">${x.phone}</a>`)}${info('E-mail', x.email && h`<a href="#" data-mail="volny" data-row="${x.cases[0].id}">${x.email}</a>`)}${info('Kontakt', x.contact)}
         ${[...new Set(x.cases.map((c) => c.address).filter(Boolean))].map((a) => info('Adresa', h`<a target="_blank" rel="noopener noreferrer" href="${mapLink({ address: a })}">${a}</a>`))}</dl></section>
       <section class="card"><h2>Pravidelný servis</h2>${services.length ? services.map(([due, c]) => h`<div class="line"><div><b>${dayName(due)}</b><small>${goods(c) || catLabel(c)}, ${CRM.numberOf(c)}</small></div><button class="btn small" data-do="novyservis" data-row="${c.id}">Založit</button></div>`) : h`<p class="empty">Nic se nehlídá. Interval nastavíte v detailu zakázky.</p>`}</section></aside>
-    <div><section class="history"><h2 class="over">Historie</h2>${table(x.cases, null)}</section>
+    <div><section class="history"><h2 class="over">Všechny záznamy</h2>${jobList(x.cases, null, [])}</section>
       ${installed.length ? h`<section class="card gap"><h2>Co má namontováno</h2><ul class="parts">${installed.map(([it, c]) => h`<li><span><b>${it.qty > 1 ? `${it.qty}× ` : ''}${it.name || CATEGORIES[it.category]}</b> <small>${[it.place, d(planEnd(c))].filter(Boolean).join(', ')}</small></span><span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : ''}</span></li>`)}</ul></section>` : ''}
       ${notes.length ? h`<section class="card gap"><h2>Poznámky</h2><ul class="events">${notes.map(([e, c]) => h`<li><p class="text">${e.text}</p><small>${d(e.at)}, <a href="#/z/${c.id}">${CRM.numberOf(c)}</a></small></li>`)}</ul></section>` : ''}</div></div>`];
 }
@@ -1788,7 +1788,7 @@ function pageDetail(c) {
   const repair = c.section === 'servis';
   const next = CRM.nextStep(c);
   const client = customerOf(c);
-  const related = client.cases.filter((x) => x !== c).slice(0, 6);
+  const others = client.cases.length - 1; // další záznamy zákazníka jsou v jeho kartě, tady jen počet
   const due = CRM.serviceDue(S, c);
   const follow = S.cases.find((x) => x.id === c.serviceNext && !x.deleted && !x.cancelled);
   const userName = (id) => S.users.find((u) => u.id === id)?.name ?? '';
@@ -1869,7 +1869,7 @@ function pageDetail(c) {
       ${info('Telefon', c.phone && h`<a href="${phoneLink(c)}">${c.phone}</a>`)}
       ${info('Adresa', c.address && h`<a target="_blank" rel="noopener noreferrer" href="${mapLink(c)}">${c.address}</a>`)}
       ${c.email ? info('E-mail', c.email) : ''}${c.contact ? info('Kontakt', c.contact) : ''}</dl>
-      <div class="cardacts"><button class="btn small" data-mail="${c.plannedOn && !CRM.planDone(c) ? KIND_MAIL[CRM.kindOf(c)] : 'volny'}" data-row="${c.id}">${icon('mail')}Napsat e-mail</button><a class="btn small" href="${customerHref(client.key)}">Karta zákazníka</a></div></section>
+      <div class="cardacts"><button class="btn small" data-mail="${c.plannedOn && !CRM.planDone(c) ? KIND_MAIL[CRM.kindOf(c)] : 'volny'}" data-row="${c.id}" title="Napsat e-mail">${icon('mail')}E-mail</button><a class="btn small" href="${customerHref(client.key)}" title="${others ? `Další záznamy zákazníka: ${others}` : 'Karta zákazníka'}">Karta zákazníka${others ? h`<small class="cnt">${others}</small>` : ''}</a></div></section>
     <section class="card" id="termin"><h2>Realizace</h2><dl class="info">
       ${info('Termín', c.plannedOn && `${dayName(c.plannedOn)}${c.plannedTime ? ` v ${c.plannedTime}` : ''}${c.plannedHours ? `, ${String(c.plannedHours).replace('.', ',')} h` : ''}`, 'zatím není')}
       ${info('Montéři', c.users.length && h`<span class="crew">${people(c).map((u) => h`<span>${badge(u)}${u.name}</span>`)}</span>`, 'nikdo')}
@@ -1889,7 +1889,6 @@ function pageDetail(c) {
       ${job && !c.cancelled ? fold(c, 'servis', 'Pravidelný servis', follow ? CRM.numberOf(follow) : c.serviceEvery ? `${EVERY[c.serviceEvery]}${due ? `, příště ${d(due)}` : ''}` : 'nehlídá se', regular) : ''}
       ${fold(c, 'historie', 'Poznámky a historie', notes.length ? `poznámky: ${notes.length}` : '', panes.historie[2])}
   </div></div>
-  ${related.length ? h`<section class="card related"><h2>Další záznamy zákazníka</h2>${related.map((r) => h`<a class="line" href="#/z/${r.id}"><div><b>${CRM.numberOf(r)}</b><small>${goods(r) || catLabel(r)}</small></div>${pill(r)}</a>`)}</section>` : ''}
   <dialog id="interval"><form data-do="interval"><h2>Pravidelný servis</h2><label class="f"><span>Jak často</span><select name="every"><option value="0">Nehlídat</option>${options(Object.entries(EVERY), c.serviceEvery || 12)}</select></label>
     ${field('Příští servis (nepovinné)', 'on', c.serviceOn, 'type="date"')}<p class="hint">Bez data se počítá od montáže nebo posledního servisu. Měsíc předem se servis objeví v přehledu.</p><div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>
   ${c.steps.montaz ? h`<dialog id="druhreklamace"><h2>Reklamace</h2><div class="choices"><button data-open="reklamace">${icon('servis')}Zákazník reklamuje u nás</button><button data-complain="${c.id}">${icon('reklamace')}Reklamujeme u dodavatele</button></div>${closeBtn}</dialog><dialog id="reklamace"><form data-do="reklamace"><h2>Založit reklamaci</h2><p>Vznikne servis se stejným zákazníkem a produkty, propojený s touto zakázkou.</p>

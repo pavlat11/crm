@@ -200,7 +200,7 @@ dialog::backdrop{background:#0e1114b0}dialog h2{font-size:20px;margin-bottom:4px
 
 /* Zákazníci */
 .people-t .tr{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.6fr) 78px 100px 110px}.gap{margin-top:14px}h2.over{font-size:15px;margin-bottom:8px}
-@media(min-width:821px){.history .tr{grid-template-columns:76px minmax(0,1fr) 62px 116px 168px}.history .c1,.history .c2,.history .c4{display:none}}
+
 .cardacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.phase{display:grid;grid-template-columns:80px minmax(0,1fr);gap:10px;align-items:center;padding:8px 0}.phase+.phase{border-top:1px solid var(--line)}.tag{display:inline-block;margin:0 10px 4px 0}
 .mob{display:none!important}
 
@@ -382,3 +382,5 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .pay .p1 i{display:none;font-style:normal}.pay small .link{min-height:0;padding:0;margin:0;font-size:inherit}@container(max-width:600px){.pay .p1 i{display:inline}}
 .casehead .meta{flex-wrap:wrap;gap:6px 12px}.casehead .meta>*{flex:none;max-width:100%}
 @container(max-width:310px){.flow.many{grid-template-columns:repeat(4,minmax(0,1fr))}.flow.many li:nth-child(6)::before{display:block}.flow.many li:nth-child(4n+1)::before{display:none}.flow.few b{font-size:11px;letter-spacing:-.04em}.flow.few small{font-size:11px}}
+.cnt{min-width:20px;padding:1px 6px;border-radius:99px;background:var(--line);color:var(--ink);font-size:12.5px;font-weight:700;line-height:1.45;text-align:center}
+@container(min-width:700.1px){.history .jobs .tr{grid-template-columns:76px minmax(0,1.2fr) 62px minmax(0,1.4fr) 180px}.history .jobs :is(.c2,.c4){display:none}.history .jobs .c1{position:absolute;inset:0;font-size:0}}
