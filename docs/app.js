@@ -123,6 +123,9 @@ PATHS.historie = '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>
 PATHS.menu = '<path d="M4 5h16v14H4zM9 5v14M16 9.500 13.500 12l2.500 2.500"/>';
 PATHS.filtr = '<path d="M4 7h16M7 12h10M10 17h4"/>';
 PATHS.metr = '<path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/>';
+PATHS.zakaz = '<circle cx="12" cy="12" r="8.500"/><path d="m6 6 12 12"/>';
+PATHS.kos = '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>';
+PATHS.penize = '<path d="M3 6h18v12H3zM7 12h.01M17 12h.01"/><circle cx="12" cy="12" r="2.500"/>';
 PATHS.navigace = '<path d="m4 11 16-7-7 16-2-7z"/>';
 PATHS.zvonek = '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>';
 const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`);
@@ -1786,6 +1789,7 @@ function pageDetail(c) {
   }
   // Aktuální krok je rozbalený pod osou i s tlačítky. Co se tam nevejde, je v okně Další.
   const inPanel = turn.who ? 3 : 1;
+  const what = !job ? 'poptávku' : repair ? 'servis' : 'zakázku';
   const mainBtn = actions.length ? raw(actions[0].s.replace('class="btn"', 'class="btn primary"')) : '';
   return [closed ? 'vyrizene' : c.section, h`<header class="casehead"><div class="ch-top"><div>
       <p class="crumb">${closed ? h`<a href="${listHref('vyrizene')}">Vyřízené</a> / ` : ''}<a href="${listHref(SECTIONS[c.section].path)}">${SECTIONS[c.section].label}</a> / <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
@@ -1827,10 +1831,17 @@ function pageDetail(c) {
     <div class="actions"><button class="btn primary">Založit reklamaci</button>${closeBtn}</div></form></dialog>` : ''}
   <dialog id="prevest"><h2>${job ? 'Přesunout do jiné sekce' : 'Kam poptávku převést?'}</h2><p>${job ? 'Záznam dostane nové číslo. Všechny údaje zůstanou.' : 'Všechny údaje, produkty i fotky se přenesou a přidělí se číslo.'}</p>
     <div class="choices">${map(SECTIONS, (k, s) => (k === 'poptavka' || k === c.section ? '' : h`<button data-do="prevest" data-target="${k}">${icon(k)}${s.one}</button>`))}</div>${closeBtn}</dialog>
-  <dialog id="dalsi"><h2>Další možnosti</h2><div class="stack"><div class="stack nextacts">${actions.slice(inPanel)}<a class="btn" href="#/z/${c.id}/upravit">${icon('upravit')}Upravit údaje</a></div>${job ? h`<button class="btn" data-open="prevest">Přesunout do jiné sekce</button>` : ''}
-    <form class="stack" data-do="zrusit">${c.cancelled ? '' : h`${ordered.length ? h`<p class="warnbox">Zboží už je objednané (${ordered.map((p) => supplierName(p.supplier)).join(', ')}). Po zrušení nabídneme i zrušení objednávky.</p>` : ''}<label class="f"><span>Důvod ${job ? 'zrušení' : 'odmítnutí'} (nepovinné)</span><select name="why"><option value="">Bez důvodu</option>${options(CRM.LOST.map((x) => [x, x]))}</select></label>${field('Upřesnění (nepovinné)', 'reason', '', 'maxlength="300"')}`}<button class="btn">${c.cancelled ? 'Obnovit' : job ? 'Zrušit zakázku' : 'Zákazník odmítl, zrušit poptávku'}</button></form>
-    ${job && !repair && !c.steps.zaplaceno ? h`<button class="btn" data-do="zdarma" data-row="${c.id}">${c.free ? 'Zakázka se bude platit' : 'Bez placení (např. záruka)'}</button>` : ''}
-    <button class="btn danger" data-do="smazat" data-confirm="Přesunout záznam do koše?">Smazat záznam</button>${closeBtn}</div></dialog>`];
+  <dialog id="dalsi" class="menu"><header><h2>Další možnosti</h2><button type="button" class="mx" data-close aria-label="Zavřít" title="Zavřít">×</button></header>
+    <div>${actions.slice(inPanel).map((a) => (a.s.includes('<svg') ? a : raw(a.s.replace('>', `>${icon('check').s}`))))}<a class="btn" href="#/z/${c.id}/upravit">${icon('upravit')}Upravit údaje</a>
+      ${job ? h`<button class="btn" data-open="prevest">${icon('sipka')}Přesunout do jiné sekce</button>` : ''}
+      ${job && !repair && !c.steps.zaplaceno ? h`<button class="btn" data-do="zdarma" data-row="${c.id}">${icon('penize')}<span>${c.free ? 'Zakázka se bude platit' : 'Bez placení'}${c.free ? '' : h`<small>Například záruka</small>`}</span></button>` : ''}</div>
+    <div>${c.cancelled ? h`<form data-do="zrusit"><button class="btn">${icon('reklamace')}Obnovit ${what}</button></form>` : h`<button class="btn" data-open="zruseni">${icon('zakaz')}<span>Zrušit ${what}${job ? '' : h`<small>Zákazník odmítl nebo už nemá zájem</small>`}</span></button>`}
+      <button class="btn danger" data-do="smazat" data-confirm="Přesunout záznam do koše?">${icon('kos')}Smazat záznam</button></div></dialog>
+  ${c.cancelled ? '' : h`<dialog id="zruseni"><form data-do="zrusit"><h2>Zrušit ${what} ${CRM.numberOf(c)}?</h2><p><b>${c.customer}</b>. Obnovit to můžete kdykoli tlačítkem Další.</p>
+    ${ordered.length ? h`<p class="warnbox">Zboží už je objednané (${ordered.map((p) => supplierName(p.supplier)).join(', ')}). Po zrušení nabídneme i zrušení objednávky.</p>` : ''}
+    <fieldset class="pick"><legend>Důvod (nepovinné)</legend><div class="cats">${['', ...CRM.LOST].map((x) => h`<label><input type="radio" name="why" value="${x}" ${x ? '' : 'checked'}><span>${x || 'Bez důvodu'}</span></label>`)}</div></fieldset>
+    ${field('Upřesnění (nepovinné)', 'reason', '', 'maxlength="300"')}
+    <div class="actions"><button class="btn primary">Zrušit ${what}</button><button type="button" class="btn" data-close>Nechat jak je</button></div></form></dialog>`}`];
 }
 
 function pageSettings() {
@@ -2816,7 +2827,7 @@ document.addEventListener('click', (ev) => {
     return;
   }
   document.querySelectorAll('.dots[open]').forEach((x) => { if (!t.closest('.dots summary')) x.open = false; });
-  if (t.closest('.nextacts > *')) t.closest('dialog').close();
+  if (t.closest('.menu > div:first-of-type > :not([data-do])')) t.closest('dialog').close();
   const slot = t.closest('[data-settime]');
   if (slot) {
     const form = slot.closest('form');
