@@ -80,6 +80,36 @@ async function readPhotos(form) {
   return out;
 }
 
+/** Kreslené obrázky místo fotek k ukázkovým datům: okno, žaluzie, vrata. Skutečné fotky v ukázce nejsou. */
+function sketches() {
+  const out = {};
+  for (const category of ['vnitrni', 'venkovni', 'vrata', 'ostatni']) for (const look of [0, 1, 2]) {
+    const el = Object.assign(document.createElement('canvas'), { width: 800, height: 600 });
+    const g = el.getContext('2d');
+    const box = (color, x, y, w, t) => { g.fillStyle = color; g.fillRect(x, y, w, t); };
+    const inside = category === 'vnitrni';
+    box([['#e9e2d6', '#dfe5ea', '#e6dfe6'], ['#d9cdb8', '#c9d0d4', '#d8c3b1']][inside ? 0 : 1][look], 0, 0, 800, 600);
+    box(inside ? '#b08d66' : '#8d9298', 0, 520, 800, 80);
+    if (category === 'vrata') {
+      box('#6d747b', 130, 110, 540, 412);
+      for (let y = 0; y < 5; y++) box(['#4b545d', '#7a4a2b', '#e8eaec'][look], 145, 125 + y * 79, 510, 74);
+    } else {
+      box('#ffffff', 190, 70, 420, 400);
+      for (const x of [210, 410]) box('#a9cfe8', x, 90, 180, 360);
+      box('#7fa66b', 210, 380, 180, 70); box('#7fa66b', 410, 380, 180, 70);
+      const [color, gap] = { vnitrni: ['#f4efe4', 22], venkovni: ['#3c444c', 26], ostatni: ['#55606a', 12] }[category];
+      for (let y = 90; y < [450, 300, 230][look]; y += gap) box(color, 205, y, 390, category === 'ostatni' ? 2 : gap - 5);
+      if (category === 'ostatni') for (let x = 210; x < 590; x += 12) box(color, x, 90, 2, [360, 210, 140][look]);
+      box('#c9ccd0', 175, 470, 450, 16);
+    }
+    // Ne toBlob: ten prohlížeč odkládá, až nemá co dělat, a nahrání pak občas čeká.
+    const bytes = atob(el.toDataURL('image/jpeg', 0.8).split(',')[1]);
+    out[category + look] = new Blob([Uint8Array.from(bytes, (x) => x.charCodeAt(0))], { type: 'image/jpeg' });
+  }
+  return out;
+}
+const putSketches = (ph, draw, list) => list.forEach(([id, category, look]) => ph.put(draw[category + look], id));
+
 /* ---------- Skládání HTML ---------- */
 
 class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -2035,8 +2065,9 @@ function pageSettings() {
     <section class="card"><h2>Data v tomto prohlížeči</h2><p>Smazáním dat prohlížeče o záznamy přijdete. Do souboru si je můžete uložit nebo přenést na jiné zařízení.</p>
       <div class="actions"><button class="btn" data-do="zaloha">Uložit do souboru</button><button class="btn" data-do="vybrat">Načíst ze souboru</button><button class="btn danger" data-do="vymazat" data-confirm="Opravdu smazat všechny záznamy, fotky i nastavení? Nejde to vrátit.">Smazat vše</button></div>
       <input type="file" id="soubor" accept=".json,application/json" hidden></section>
-    <section class="card"><h2>Ukázková data</h2><p>Přidá asi 65 vymyšlených záznamů k tomu, co už v CRM je. Nahrazením smažete starou ukázku i vše ostatní, co jste zapsali.</p>
-      <div class="actions"><button class="btn" data-do="ukazka">Vložit ukázková data</button><button class="btn danger" data-do="ukazkaznovu" data-confirm="Smazat všechny záznamy i fotky a vložit novou ukázku? Lidé, dodavatelé a nastavení zůstanou.">Nahradit vše novou ukázkou</button></div></section>
+    <section class="card" id="ukazkovadata"><h2>Ukázková data</h2><p>Smaže všechny záznamy i fotky, které teď v CRM jsou, a nahraje asi 100 nových vymyšlených. Lidé, dodavatelé a nastavení zůstanou. Zakázky připravené na zkoušení najdete hledáním slova „vyzkoušení“.</p>
+      <div class="actions"><button class="btn primary" data-do="ukazkaznovu" data-confirm="Nahrát nová ukázková data? Všechny současné záznamy i fotky se smažou, i ty, které jste zapsali sami. Lidé, dodavatelé a nastavení zůstanou. Nejde to vrátit.">Nahrát nová ukázková data</button></div>
+      <p class="hint">Chcete si svoje záznamy nechat? <button class="link" data-do="ukazka">Jen přidat ukázku k současným</button></p></section>
     <section class="card"><h2>Koš</h2>${trash.length ? '' : h`<p class="empty">Koš je prázdný.</p>`}
       ${trash.map((c) => h`<div class="line"><div><b>${CRM.numberOf(c)} ${c.customer}</b></div><button class="link" data-do="obnovit" data-row="${c.id}">Obnovit</button></div>`)}</section>
   </div></div>`];
@@ -2278,10 +2309,17 @@ const ACTIONS = {
   },
   hledat: (el, f) => { clearTimeout(typing); go(href('vse', { q: text(f, 'q') })); return null; },
   filtr: (el, f) => { clearTimeout(typing); goList(href(el.dataset.path, Object.fromEntries(f))); return null; },
-  async ukazka() { await change((s) => { CRM.addSamples(s); CRM.logShared(s, 'Vložena ukázková data'); }); pendingFlash = 'Ukázková data jsou vložená. Smažete je v Nastavení tlačítkem „Smazat vše“.'; go('#/?kdo=vsichni'); return null; },
+  async ukazka() {
+    const draw = sketches();
+    await change((s, ph) => { putSketches(ph, draw, CRM.addSamples(s)); CRM.logShared(s, 'Vložena ukázková data'); });
+    pendingFlash = 'Ukázková data jsou vložená. Smažete je v Nastavení tlačítkem „Smazat vše“.';
+    go('#/?kdo=vsichni');
+    return null;
+  },
   async ukazkaznovu() {
-    await change((s, ph) => { ph.clear(); s.cases = []; s.absences = []; s.events = []; CRM.addSamples(s); CRM.logShared(s, 'Všechny záznamy nahrazené novou ukázkou'); });
-    pendingFlash = 'Nová ukázková data jsou vložená.';
+    const draw = sketches();
+    await change((s, ph) => { ph.clear(); s.cases = []; s.absences = []; s.events = []; putSketches(ph, draw, CRM.addSamples(s)); CRM.logShared(s, 'Všechny záznamy nahrazené novou ukázkou'); });
+    pendingFlash = 'Nová ukázková data jsou nahraná.';
     go('#/?kdo=vsichni');
     return null;
   },

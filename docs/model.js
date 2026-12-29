@@ -1340,7 +1340,93 @@
     ['ostatni', '', 'Markýza', 'Markýza se zasekává v půlce.', 'Alfa', null, null, 2200],
   ];
 
+  /** Záznamy „K vyzkoušení“: každý předvádí jednu situaci a v požadavku má napsané, co na něm je. */
+  function addShowcase(s, crew, addPhoto) {
+    const CUSTOMERS = ['Klára Názorná', 'Stavby Vzorek s.r.o.', 'Rodinný dům Ukázka', 'Filip Splátka', 'Dana Zálohová', 'Hotel Příklad', 'Robert Cvičný', 'Kancelář Vzorov'];
+    const supplier = (name) => s.suppliers.find((x) => x.name === name)?.id ?? s.suppliers[0].id;
+    const make = (section, who, age, text, price, goods, fn = () => {}) => {
+      const c = saveCase(s, 0, section, {
+        category: goods[0][0], subtype: goods[0][0] === 'vrata' ? 'montaz' : '', customer: CUSTOMERS[who], phone: `601 000 ${101 + who}`, email: `ukazka${who + 1}@example.com`,
+        address: `${SAMPLE_STREETS[who % 5]} ${who * 4 + 12}, ${SAMPLE_TOWNS[(who * 3) % 10]}`, description: `K vyzkoušení: ${text}`, receivedOn: today(-age),
+        pay: section === 'poptavka' ? '' : 'prevodem', price, users: crew.length ? [crew[who % crew.length]] : [],
+      });
+      for (const [category, name, place, width, height, qty, sup, note = ''] of goods) {
+        const it = { id: newId(s), category, subtype: category === 'vrata' ? 'montaz' : '', name, place, width, height, qty, note, supplier: 0, form: 0, params: {} };
+        c.items.push(it);
+        setSupplier(s, c, it, supplier(sup));
+      }
+      fn(c);
+      // Historie ať jde po dnech, ne všechno dnes.
+      const n = c.events.length;
+      c.events.forEach((e, i) => { e.at = `${today(-Math.floor((age * i) / Math.max(1, n - 1)))} ${pad(9 + (who % 6))}:${pad((n - i) * 7 % 60)}`; });
+      return c;
+    };
+    const order = (c, days, which = c.purchases) => which.forEach((p) => setOrdered(s, c, p.id, today(-days)));
+    const invoice = (c, days, no, which = c.purchases) => setInvoices(s, c, Object.fromEntries(which.map((p, i) => [p.id, { invoiceNo: String(no + i), invoiceOn: today(-days) }])));
+    const arrive = (c, days, which = c.purchases) => which.forEach((p) => setArrived(s, c, p.id, today(-days)));
+    const mounted = (c, age) => {
+      setStep(s, c, 'zamereno', today(-age + 2));
+      order(c, age - 4); invoice(c, age - 12, 2100 + c.id); arrive(c, age - 12);
+      setStep(s, c, 'termin', today(-age + 16)); setStep(s, c, 'montaz', today(-age + 16)); setStep(s, c, 'fav', today(-age + 17));
+      c.invoiceNo = `FAV${today().slice(0, 4)}${pad(c.id, 4)}`;
+    };
+    const pay = (c, days, amount, how, note = '') => setPayment(s, c, { on: today(-days), amount, pay: how, note });
+    const fault = (c, k, text, path, days, dueOn = '') => {
+      const it = c.items[k];
+      const x = complain(s, c, { item: it.id, supplier: sourceOf(s, c, it).supplier, text });
+      for (const [to, data] of path) setComplaint(s, c, x.id, to, data);
+      return Object.assign(x, { createdOn: today(-days), sentOn: x.sentOn && today(-days), decidedOn: x.decidedOn && today(3 - days), solvedOn: x.solvedOn && today(-1), dueOn: dueOn || x.dueOn });
+    };
+
+    make('zakazka', 0, 4, 'produkty s fotkami, dlouhou poznámkou a jeden bez rozměrů. Čeká na zaměření.', 38900, [
+      ['venkovni', 'Venkovní žaluzie Z90', 'obývací pokoj', 2400, 2300, 2, 'Climax', 'Motor vpravo, kabel vede pod fasádou. Pozor na parapet, je vysunutý o 3 cm. Zákaznice chce stejný odstín jako u sousedů, vzorek má doma.'],
+      ['vnitrni', 'Plisé', 'ložnice', 900, 1400, 3, 'Climax', 'Vrtat do rámu.'],
+      ['ostatni', 'Síť do balkonových dveří', 'ložnice', null, null, 1, 'Climax', 'Rozměry doplnit na místě.'],
+    ], (c) => { addPhoto(c, c.items[0], 'venkovni'); addPhoto(c, c.items[0], 'venkovni', 1); addPhoto(c, c.items[0], 'venkovni', 2); addPhoto(c, c.items[1], 'vnitrni'); });
+    make('zakazka', 1, 12, 'tři dodavatelé, objednáno je jen u jednoho.', 96500, [
+      ['vrata', 'Sekční garážová vrata', 'garáž', 2500, 2125, 1, 'Trido'], ['venkovni', 'Screenová roleta', 'terasa', 3000, 2300, 2, 'Alfa'], ['vnitrni', 'Látková roleta den a noc', 'kancelář', 800, 1300, 4, 'Suys'],
+    ], (c) => { setStep(s, c, 'zamereno', today(-8)); order(c, 5, c.purchases.slice(0, 1)); addPhoto(c, c.items[0], 'vrata'); });
+    make('zakazka', 2, 20, 'objednáno u dvou dodavatelů, zboží i faktura dorazily jen od jednoho (1 ze 2).', 64200, [
+      ['vrata', 'Sekční garážová vrata', 'garáž', 2750, 2125, 1, 'Trido', 'Pohon vlevo.'], ['venkovni', 'Předokenní roleta', 'kuchyň', 1100, 1500, 3, 'Alupra'],
+    ], (c) => { setStep(s, c, 'zamereno', today(-16)); order(c, 14); invoice(c, 3, 2051, c.purchases.slice(0, 1)); arrive(c, 3, c.purchases.slice(0, 1)); c.purchases[1].dueOn = today(4); });
+    make('zakazka', 3, 34, 'zaplacená jen část a zbytek je po splatnosti.', 47800, [['venkovni', 'Venkovní žaluzie Z90', 'obývací pokoj', 2100, 2300, 3, 'Climax']], (c) => {
+      mounted(c, 34); c.invoiceDue = today(-6); pay(c, 15, 20000, 'prevodem', 'první splátka'); pay(c, 7, 7800, 'hotove'); addPhoto(c, null, 'venkovni', 0, 'pred'); addPhoto(c, null, 'venkovni', 1, 'po');
+    });
+    make('zakazka', 4, 9, 'záloha je zaplacená, teď se může objednat u dodavatele.', 58000, [['vrata', 'Sekční garážová vrata', 'garáž', 2500, 2250, 1, 'Trido']], (c) => {
+      setStep(s, c, 'zamereno', today(-7)); setDeposit(s, c, { amount: 29000, no: 'ZAL20260020', issuedOn: today(-6), dueOn: today(8) }); pay(c, 2, 29000, 'prevodem', 'záloha');
+    });
+    // Zákazník s více záznamy: vyřízená zakázka s reklamací, rozdělaná zakázka s reklamací a nová poptávka.
+    const done = make('zakazka', 5, 60, 'vyřízená a zaplacená zakázka, na které se řeší reklamace od zákazníka.', 52400, [['vnitrni', 'Látková roleta den a noc', 'pokoj 12', 1100, 1500, 6, 'Suys'], ['venkovni', 'Screenová roleta', 'terasa', 3200, 2400, 1, 'Alfa']], (c) => {
+      mounted(c, 60); pay(c, 50, 26200, 'prevodem', 'předem'); pay(c, 38, 26200, 'prevodem'); addPhoto(c, null, 'vnitrni', 0, 'pred'); addPhoto(c, null, 'vnitrni', 1, 'po');
+      fault(c, 0, 'Jedna roleta měla jiný odstín.', [['odeslano'], ['uznano', { how: 'kus' }], ['vyreseno']], 30).installed = false;
+    });
+    const claim = createClaim(s, done.id, 'roleta v pokoji 12 se zasekává', true);
+    claim.receivedOn = today(-2);
+    make('zakazka', 5, 24, 'dvě reklamace u dodavatelů. Jedna čeká na vyjádření, u druhé měl nový kus už dorazit.', 71300, [['venkovni', 'Screenová roleta', 'jídelna', 2800, 2300, 2, 'Alfa'], ['vnitrni', 'Horizontální žaluzie', 'recepce', 1200, 1350, 5, 'Climax', 'Bílá, ovládání vlevo.']], (c) => {
+      setStep(s, c, 'zamereno', today(-21)); order(c, 19); invoice(c, 8, 2071); arrive(c, 8);
+      addPhoto(c, c.items[0], 'venkovni', 1);
+      addPhoto(c, null, 'venkovni', 2).complaint = fault(c, 0, 'Látka je u spodní lišty natržená.', [['odeslano']], 7).id;
+      fault(c, 1, 'Dvě žaluzie mají zkřivené lamely.', [['odeslano'], ['uznano', { how: 'kus' }]], 7, today(-1));
+    });
+    make('poptavka', 5, 1, 'nová poptávka zákazníka, který už u vás něco má.', null, [['ostatni', 'Markýza', 'zahrádka', 4000, 2500, 1, 'Alfa']]);
+    make('zakazka', 6, 18, 'zboží je na skladě, zbývá domluvit termín montáže.', 27600, [['vnitrni', 'Plisé', 'pracovna', 850, 1400, 4, 'Climax'], ['ostatni', 'Síť proti hmyzu', 'kuchyň', 700, 1200, 2, 'Climax']], (c) => {
+      setStep(s, c, 'zamereno', today(-15)); order(c, 13); invoice(c, 1, 2081); arrive(c, 1); addPhoto(c, c.items[0], 'vnitrni');
+    });
+    make('zakazka', 7, 28, 'všechno hotové, reklamace vyřešená a celé zaplacené. Najdete ji ve Vyřízených.', 33500, [['vnitrni', 'Horizontální žaluzie', 'zasedačka', 1500, 1350, 8, 'Climax']], (c) => {
+      mounted(c, 28); pay(c, 2, 33500, 'prevodem');
+      Object.assign(fault(c, 0, 'Chyběl jeden ovládací řetízek.', [['odeslano'], ['uznano', { how: 'dobropis' }], ['vyreseno']], 11), { installed: false });
+    });
+  }
+
+  /** Vrátí seznam ukázkových fotek [id, kategorie, varianta], obrázky k nim kreslí aplikace. */
   function addSamples(s) {
+    const pictures = [];
+    const addPhoto = (c, it, category, look = 0, kind = '') => {
+      const p = { id: `ukazka-${newId(s)}`, item: it?.id ?? 0, at: today(), kind };
+      c.photos.push(p);
+      pictures.push([p.id, category, look]);
+      return p;
+    };
     const schedule = plan;
     const crew = s.users.filter((u) => u.installer && u.active).map((u) => u.id);
     const supplier = (name) => s.suppliers.find((x) => x.name === name)?.id;
@@ -1524,9 +1610,12 @@
     const repair = fresh.find((c) => c.section === 'servis' && !c.steps.montaz && c.plannedOn > today());
     if (repair) planVisit(s, repair, 'novy', { date: workday(repair.plannedOn), time: '13:00' });
     if (crew.length > 2) fullDays();
+    addShowcase(s, crew, addPhoto);
+    fresh.filter((c) => c.section !== 'servis' && c.items.length).forEach((c, i) => { if (i % 4 === 0) addPhoto(c, c.items[0], c.category, i % 3); });
     // V historii ať je vidět víc lidí: práci na místě dělá montér, zbytek kancelář.
     const office = s.users.find((u) => !u.installer)?.id ?? s.me;
     for (const c of s.cases.slice(first)) for (const e of c.events) e.user = c.users.length && /^(Zaměřeno|Namontováno|Vyřešeno|Čeká na díl|Nedokončeno)/.test(e.text) ? c.users[0] : office;
+    return pictures;
   }
 
   const api = {

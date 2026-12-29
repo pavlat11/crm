@@ -114,6 +114,20 @@ test('ukázková data jdou založit', () => {
   eq([s.cases.some((c) => c.claim), s.cases.some((c) => c.again), s.cases.some((c) => c.extra.some((e) => !e.done)), s.cases.some((c) => M.toStorno(c).length), M.offerStats(s).offersWon > 0, s.absences.length], [true, true, true, true, true, 4]);
 });
 
+test('ukázka „K vyzkoušení“ předvádí všechny situace', () => {
+  const s = M.emptyState();
+  const pictures = M.addSamples(s);
+  const show = M.search(s, '', { q: 'vyzkoušení' });
+  eq([show.length, new Set(pictures.map(([id]) => id)).size === pictures.length, pictures.length > 15], [10, true, true]);
+  const jobs = s.cases.filter((c) => c.section === 'zakazka' && !c.cancelled);
+  const open = (c) => c.purchases.filter((p) => p.orderedOn).length;
+  eq([jobs.some((c) => open(c) && open(c) < c.purchases.length), jobs.some((c) => c.purchases.some((p) => p.arrivedOn) && c.purchases.some((p) => p.orderedOn && !p.arrivedOn))], [true, true]);
+  eq(jobs.some((c) => M.partPaid(c) && c.invoiceDue && c.invoiceDue < M.today()), true);
+  eq(M.CLOSED && show.some((c) => M.closedOn(c) && M.claimed(s).has(c.id)), true);
+  for (const na of Object.keys(M.TURNS)) eq(M.search(s, 'zakazka', { na }).length > 1, true, na);
+  eq(s.cases.every((c) => c.phone.startsWith('601 000 ')), true);
+});
+
 test('kalendář: přesun a kolize', () => {
   const s = M.emptyState();
   const [, a, b] = s.users.map((u) => u.id);
