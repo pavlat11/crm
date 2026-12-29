@@ -1791,8 +1791,8 @@ function pageDetail(c) {
       <p class="crumb">${closed ? h`<a href="${listHref('vyrizene')}">Vyřízené</a> / ` : ''}<a href="${listHref(SECTIONS[c.section].path)}">${SECTIONS[c.section].label}</a> / <b>${CRM.numberOf(c)}</b> ${job && c.inqSeq ? `z poptávky ${CRM.formatNumber('poptavka', c.inqYear, c.inqSeq)}` : ''}</p>
       <h1>${c.customer}</h1><p class="meta">${turnTag(turn.who)}${pill(c)}<span>${icon(c.category)}${catLabel(c)}</span>${c.claim ? h`<span class="pill part">Reklamace</span>` : ''}${needsDeposit(c)}</p></div>
     <div class="actions">${turn.who ? '' : mainBtn}<button class="btn" data-open="dalsi">Další</button>${complainBtn}</div></div>
-    ${repair ? h`<ol class="flow repair">${serviceFlow(c)}</ol>`
-    : h`<ol class="flow">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}${closing}</ol>`}${turn.who ? h`<section class="nowbox" aria-label="Aktuální krok"><div>${nowText(c, turn)}</div><div class="actions">${mainBtn}${actions.slice(1, inPanel)}</div></section>` : ''}</header>
+    ${repair ? h`<ol class="flow few">${serviceFlow(c)}</ol>`
+    : h`<ol class="flow ${job ? `many ${CRM.depositState(c) ? 'ten' : ''}` : 'few'}">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}${closing}</ol>`}${turn.who ? h`<section class="nowbox" aria-label="Aktuální krok"><div>${nowText(c, turn)}</div><div class="actions">${mainBtn}${actions.slice(1, inPanel)}</div></section>` : ''}</header>
   ${repair ? '' : map(steps, (k, l) => (['termin', 'objednano', 'dorazilo', 'zaplaceno'].includes(k) ? '' : stepDialog(c, k, l)))}
   <div class="detail"><aside>
     <section class="card"><h2>Zákazník</h2><dl class="info">
@@ -1938,8 +1938,6 @@ function render() {
   document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Firma Janů CRM`;
   app.querySelectorAll('[data-src]').forEach(async (img) => { img.src = await photoUrl(img.dataset.src); });
   app.querySelectorAll(SIDEWAYS).forEach((x, i) => { if (side[i]) x.scrollLeft = side[i]; });
-  const at = app.querySelector('.flow .now') ?? app.querySelector('.flow .next, .flow .on:last-child');
-  if (at) at.parentElement.scrollLeft = at.offsetLeft - 60;
   if (sideTop && app.querySelector('.calside')) app.querySelector('.calside').scrollTop = sideTop;
   if (filtersOpen && app.querySelector('.lfil')?.dataset.path === listWas) app.querySelector('.fpanel').open = true;
   const [left, right] = ['.pl', '.pr'].map((x) => app.querySelector(x));
@@ -1970,7 +1968,7 @@ for (const kind of ['resize', 'scroll']) window.visualViewport?.addEventListener
 // iPhone po zavření klávesnice hlásí nové rozměry se zpožděním.
 document.addEventListener('focusout', () => { for (const wait of [100, 400]) setTimeout(holdBar, wait); });
 
-/** Šipka rozbaleného kroku míří na jeho políčko na ose, i když se osa posune. */
+/** Šipka rozbaleného kroku míří na jeho kolečko na ose. */
 function pointNow() {
   const box = app.querySelector('.nowbox');
   const flow = app.querySelector('.flow');
@@ -1979,7 +1977,6 @@ function pointNow() {
   const x = li.getBoundingClientRect().left + li.offsetWidth / 2 - box.getBoundingClientRect().left;
   box.style.setProperty('--x', `${Math.min(box.offsetWidth - 24, Math.max(24, x))}px`);
 }
-document.addEventListener('scroll', (ev) => { if (ev.target.matches?.('.flow')) pointNow(); }, true);
 addEventListener('resize', pointNow);
 /** Po změně šířky okna nebo menu přidá či schová seznam vedle záznamu. Rozdělané okno nechá být. */
 function refit() {
