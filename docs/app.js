@@ -1184,27 +1184,24 @@ function pageHistory(q) {
 
 const measured = (c) => c.items.filter((i) => !CRM.missing(S, i).length).length;
 /** Údaje podle typu výrobku. Už vyplněné hodnoty zůstanou, i když se typ změní. */
-function measureFields(formId, params, must = true) {
+function measureFields(formId, params) {
   const form = S.settings.forms.find((x) => x.id === Number(formId));
-  if (!form) return !must ? '' : h`<p class="empty">Vyberte typ výrobku a ukážou se údaje, které je potřeba zaměřit.</p>`;
+  if (!form) return h`<p class="empty">Vyberte typ výrobku a ukážou se údaje, které je potřeba zaměřit.</p>`;
   return CRM.parseFields(form.fields).map((x, i) => {
-    const need = must && x.required;
-    const label = h`${x.label}${need ? h` <i class="req">*</i>` : ''}`;
+    const label = h`${x.label}${x.required ? h` <i class="req">*</i>` : ''}`;
     const v = params[x.label] ?? '';
     const hidden = h`<input type="hidden" name="label" value="${x.label}">`;
-    if (!x.options.length) return h`<label class="f"><span>${label}</span>${hidden}<input name="v${i}" value="${v}" ${need ? 'required' : ''} maxlength="200" ${x.number ? raw('inputmode="numeric" pattern="[0-9 ]*" title="Zadejte celé číslo v milimetrech"') : ''}></label>`;
-    return h`<fieldset class="pick opts"><legend>${label}</legend>${hidden}<div class="cats">${[...new Set([...x.options, ...(v ? [v] : [])])].map((o) => h`<label><input type="radio" name="v${i}" value="${o}" ${o === v ? 'checked' : ''} ${need ? 'required' : ''}><span>${o}</span></label>`)}${need ? '' : h`<label><input type="radio" name="v${i}" value="" ${v ? '' : 'checked'}><span class="none">Nevyplněno</span></label>`}</div></fieldset>`;
+    if (!x.options.length) return h`<label class="f"><span>${label}</span>${hidden}<input name="v${i}" value="${v}" ${x.required ? 'required' : ''} maxlength="200" ${x.number ? raw('inputmode="numeric" pattern="[0-9 ]*" title="Zadejte celé číslo v milimetrech"') : ''}></label>`;
+    return h`<fieldset class="pick opts"><legend>${label}</legend>${hidden}<div class="cats">${[...new Set([...x.options, ...(v ? [v] : [])])].map((o) => h`<label><input type="radio" name="v${i}" value="${o}" ${o === v ? 'checked' : ''} ${x.required ? 'required' : ''}><span>${o}</span></label>`)}</div></fieldset>`;
   });
 }
-/** Typ výrobku: uložený, jinak odhad podle názvu. */
-const formOf = (it) => it && (it.form || S.settings.forms.find((x) => CRM.fold(it.name).includes(CRM.fold(x.name).split(' ').at(-1)) && x.category === it.category)?.id);
 function pageMeasure(c, itemId) {
   const it = c.items.find((x) => String(x.id) === itemId);
   const crumb = h`<p class="crumb"><a href="#/z/${c.id}">${CRM.numberOf(c)} ${c.customer}</a> / ${itemId ? h`<a href="#/zamerit/${c.id}">Zaměření</a>` : 'Zaměření'}</p>`;
   if (itemId) {
     if (itemId !== 'novy' && !it) return pageMissing();
     const forms = S.settings.forms;
-    const guess = formOf(it);
+    const guess = it && (it.form || forms.find((x) => CRM.fold(it.name).includes(CRM.fold(x.name).split(' ').at(-1)) && x.category === it.category)?.id);
     return [c.section, h`${crumb}<div class="head"><h1>${it ? it.name || CATEGORIES[it.category] : 'Nový výrobek'}</h1></div>
       <form class="card big measure" data-do="zamerit" data-row="${c.id}" data-item="${it?.id ?? ''}">
         <label class="f"><span>Typ výrobku <i class="req">*</i></span><select name="form" data-form required><option value="">Vyberte</option>${options(forms.map((x) => [x.id, x.name]), guess)}</select></label>
@@ -1560,15 +1557,14 @@ const photosHtml = (c, item, kind = '') => h`<div class="photos">${c.photos.filt
   ${photoAdd(item, kind)}</div>`;
 
 const num = (n) => (n ? String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0') : '?');
-const paramsText = (it) => CRM.specs(S, it).map(([k, v]) => `${k}: ${v}`).join(', ');
+const paramsText = (it) => Object.entries(it.params).map(([k, v]) => `${k}: ${v}`).join(', ');
 const countOf = (n, one, few, many) => `${n} ${n === 1 ? one : n < 5 ? few : many}`;
-/** Produkt jako řádek: fotka, název, rozměr a počet. Zaměřené údaje a další fotky se rozbalí kliknutím. */
+/** Produkt jako řádek: jen to, co se zadává v okně Přidat a Upravit. Další fotky se rozbalí kliknutím, údaje ze zaměření zůstávají v Zaměřit. */
 function itemRow(c, it, n) {
-  const params = CRM.specs(S, it);
   const photos = c.photos.filter((p) => p.item === it.id && !p.kind);
-  const more = params.length ? countOf(params.length, 'údaj', 'údaje', 'údajů') : photos.length ? countOf(photos.length, 'fotka', 'fotky', 'fotek') : '';
+  const more = photos.length ? countOf(photos.length, 'fotka', 'fotky', 'fotek') : '';
   const key = `${c.id}-p${it.id}`;
-  const open = more && (folds.get(key) ?? c.items.length === 1);
+  const open = more && folds.get(key);
   const waits = !c.steps.zamereno && !c.steps.montaz && !c.cancelled && c.section !== 'servis';
   const info = [it.place, catLabel(it) !== catLabel(c) && catLabel(it)].filter(Boolean).join(' · ');
   return h`<article class="item ${more ? 'can' : ''} ${open ? 'open' : ''}" data-key="${key}">
@@ -1578,7 +1574,7 @@ function itemRow(c, it, n) {
     ${it.width || it.height ? h`<span class="size">${num(it.width)} × ${num(it.height)}<small> mm</small></span>` : waits ? h`<a class="size add" href="#/zamerit/${c.id}/${it.id}">Doplnit rozměry</a>` : h`<span class="size none">bez rozměrů</span>`}
     <span class="qty">${it.qty} ks</span><i class="chev" aria-hidden="true"></i>
     <details class="dots"><summary aria-label="Možnosti produktu ${n + 1}" title="Upravit, zaměřit, reklamovat">${DOTS}</summary><div><button data-open="produkt-${it.id}">${icon('upravit')}Upravit</button><a href="#/zamerit/${c.id}/${it.id}">${icon('metr')}Zaměřit</a>${canComplain(c) ? h`<button data-complain="${c.id}" data-pick="${it.id}">${icon('reklamace')}Reklamovat</button>` : ''}</div></details>
-    ${more ? h`<div class="spec">${params.length ? h`<dl>${params.map(([k, v]) => { const len = k.endsWith(' (mm)'); return h`<div><dt>${len ? k.slice(0, -5) : k}</dt><dd>${len && /^\d+$/.test(v) ? `${num(v)} mm` : v}</dd></div>`; })}</dl>` : ''}${photos.length ? photosHtml(c, it.id) : ''}${params.length ? h`<button class="link" data-open="produkt-${it.id}">Upravit údaje</button>` : ''}</div>` : ''}</article>`;
+    ${more ? h`<div class="spec">${photosHtml(c, it.id)}</div>` : ''}</article>`;
 }
 /** Po dodavatelích se řádky dělí, až když je jich v zakázce víc. */
 function goodsCard(c) {
@@ -1590,17 +1586,13 @@ function goodsCard(c) {
     ${c.items.map((it) => itemForm(c, it))}${itemForm(c)}`;
 }
 
-/** Vše, co se u produktu ukazuje, se zadává a mění tady. Nic z typu výrobku tu není povinné, to hlídá až zaměření. */
 const itemForm = (c, it) => h`<dialog id="produkt-${it?.id ?? 'novy'}" class="wide"><form data-do="produkt" data-item="${it?.id ?? ''}">
-  <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>
-  <div class="grid2"><label class="f"><span>Typ výrobku</span><select name="form" data-form><option value="">Nevybráno</option>${options(S.settings.forms.map((x) => [x.id, x.name]), formOf(it))}</select></label>${field('Název', 'name', it?.name, 'maxlength="300" placeholder="např. horizontální žaluzie"')}</div>
+  <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>${categoryFields(it?.category ?? c.category, it?.subtype ?? c.subtype)}
+  <div class="grid2">${field('Produkt', 'name', it?.name, 'maxlength="300" placeholder="např. horizontální žaluzie"')}${field('Pozice', 'place', it?.place, 'maxlength="300" placeholder="např. kuchyň, levé okno"')}</div>
   <div class="grid3">${field('Šířka (mm)', 'width', it?.width, 'inputmode="numeric"')}${field('Výška (mm)', 'height', it?.height, 'inputmode="numeric"')}${field('Kusů', 'qty', it?.qty ?? 1, 'inputmode="numeric"')}</div>
-  ${field('Místnost nebo pozice', 'place', it?.place, 'maxlength="300" placeholder="např. kuchyň, levé okno"')}
-  <div class="mfields two">${measureFields(formOf(it), it?.params ?? {}, false)}</div>
   ${supplierField(it ? it.supplier : c.purchases.length === 1 ? c.purchases[0].supplier : 0)}
   <label class="f"><span>Poznámka</span><textarea name="note" rows="2">${it?.note}</textarea></label>
   <label class="f"><span>Fotky</span><input type="file" accept="image/*" multiple></label>
-  <details><summary>Kategorie</summary>${categoryFields(it?.category ?? c.category, it?.subtype ?? c.subtype)}</details>
   <div class="actions"><button class="btn primary">${it ? 'Uložit' : 'Přidat'}</button>${it ? h`<button type="button" class="btn danger" data-do="produktpryc" data-item="${it.id}" data-confirm="Smazat produkt i s jeho fotkami?">Smazat</button>` : ''}${closeBtn}</div></form></dialog>`;
 
 const purchaseForm = (c, p) => h`<dialog id="nakup-${p?.id ?? 'novy'}"><form data-do="nakup" data-row="${p?.id ?? ''}">
@@ -2782,15 +2774,12 @@ const ACTIONS = {
     const id = Number(el.dataset.item);
     const data = { ...category(f), name: text(f, 'name'), place: text(f, 'place'), note: text(f, 'note'),
       width: whole(f, 'width', 'Šířka'), height: whole(f, 'height', 'Výška'), qty: whole(f, 'qty', 'Počet kusů') || 1 };
-    const typed = f.getAll('label').map((label, i) => [label, text(f, `v${i}`)]);
     const photos = await readPhotos(el);
     await onCase((s, c) => {
       let it = c.items.find((x) => x.id === id);
       if (id && !it) throw new UserError('Produkt už neexistuje.');
       if (it) Object.assign(it, data);
-      else c.items.push(it = { id: CRM.newId(s), ...data, supplier: 0, params: {} });
-      it.form = Number(f.get('form')) || 0;
-      it.params = Object.fromEntries(Object.entries({ ...it.params, ...Object.fromEntries(typed) }).filter(([, v]) => v));
+      else c.items.push(it = { id: CRM.newId(s), ...data, supplier: 0, form: 0, params: {} });
       CRM.setSupplier(s, c, it, supplierFrom(s, f));
       attach(s, c, it.id, photos);
       CRM.log(s, c, `${id ? 'Upraven' : 'Přidán'} produkt: ${data.name || CATEGORIES[data.category]}`);
@@ -3140,17 +3129,10 @@ document.addEventListener('change', (ev) => {
   if (el.matches('[data-form]')) {
     const form = el.closest('form');
     const f = new FormData(form);
-    const c = CRM.find(S, rowId(form));
-    const must = form.dataset.do === 'zamerit';
+    const c = CRM.find(S, Number(form.dataset.row));
     const params = { ...c.items.find((x) => x.id === Number(form.dataset.item))?.params };
     f.getAll('label').forEach((label, i) => { params[label] = text(f, `v${i}`); });
-    form.querySelector('.mfields').innerHTML = esc(measureFields(el.value, params, must));
-    const type = S.settings.forms.find((x) => x.id === Number(el.value));
-    if (!must && type) {
-      const { name } = form.elements;
-      if (!name.value || S.settings.forms.some((x) => x.name === name.value)) name.value = type.name;
-      if (type.category) form.querySelector(`[name=category][value=${type.category}]`).checked = true;
-    }
+    form.querySelector('.mfields').innerHTML = esc(measureFields(el.value, params));
     return;
   }
   if (el.matches('[data-template]')) {

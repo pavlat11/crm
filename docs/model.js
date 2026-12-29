@@ -103,12 +103,6 @@
       return { label, required: head.includes('*'), number: /\(mm\)/.test(label), options: rest.join(':').split('|').map((x) => x.trim()).filter(Boolean) };
     }).filter((x) => x.label);
   }
-  /** Vyplněné údaje výrobku, které má jeho typ ve formuláři. Co z formuláře zmizelo, zůstává uložené, ale neukazuje se. Bez typu se ukáže vše zapsané. */
-  function specs(s, it) {
-    const form = s.settings.forms.find((x) => x.id === it.form);
-    const all = Object.entries(it.params ?? {}).filter(([, v]) => v);
-    return form ? parseFields(form.fields).map((x) => [x.label, it.params[x.label]]).filter(([, v]) => v) : all;
-  }
   /** Povinné údaje, které u produktu ještě chybí. */
   function missing(s, it) {
     const form = s.settings.forms.find((x) => x.id === it.form);
@@ -231,6 +225,14 @@
   }
 
   /** Doplní údaje, které starší uložená data ještě nemají. */
+  /** Starší ukázka vyplňovala zaměření vymyšlenými hodnotami. Pozná se podle toho, že všechny povinné údaje mají hodnotu z ukázky a nic navíc. */
+  const MADE_UP = ['250', 'bílá', '220', '150', '180', '5200', 'šedá', 'antracit', 'stříbrná'];
+  function madeUp(s, i) {
+    const form = s.settings.forms.find((x) => x.id === i.form);
+    const must = form ? parseFields(form.fields).filter((x) => x.required) : [];
+    return must.length > 0 && Object.keys(i.params).length === must.length
+      && must.every((x) => (x.options.length ? i.params[x.label] === x.options[0] : MADE_UP.includes(i.params[x.label])));
+  }
   function upgrade(s) {
     s.settings.watch = { ...WATCH, ...s.settings.watch };
     s.settings.hours ??= 1;
@@ -242,8 +244,7 @@
         i.supplier ??= c.purchases.length === 1 ? c.purchases[0].supplier : 0;
         i.form ??= 0;
         i.params ??= {};
-        // Starší ukázka měla u garážových vrat všude 250 mm, i v hloubce garáže.
-        if (!s.sampleSizes && Object.keys(GARAGE).every((k) => i.params[k] === '250')) Object.assign(i.params, GARAGE);
+        if (!s.samplesClean && c.phone.startsWith('601 000 ') && madeUp(s, i)) i.params = {};
       }
       // Dřív šel krok odškrtnout i bez zapsaných faktur. Co je hotové, zůstane hotové.
       if (!s.invoicesLinked && c.steps.fap) c.purchases.forEach((p) => { p.invoiceOn ||= c.steps.fap; });
@@ -265,7 +266,7 @@
     s.absences ??= [];
     s.events ??= [];
     s.eventNo ??= 0; // pořadí zápisů ve stejné minutě
-    s.invoicesLinked = s.ordersLinked = s.visitsLinked = s.serviceSimple = s.sampleSizes = true;
+    s.invoicesLinked = s.ordersLinked = s.visitsLinked = s.serviceSimple = s.samplesClean = true;
     return s;
   }
 
@@ -1174,10 +1175,10 @@
   }
   const dims = (i) => [i.width, i.height].some(Boolean) ? `${i.width || '?'} × ${i.height || '?'} mm (š × v)` : '';
   /** Produkty pro dodavatele: „1. Plisé, 900 × 1400 mm (š × v), 2 ks“ a pod tím podrobnosti. */
-  const itemLines = (s, items) => items.map((i, n) => [`${n + 1}. ${[i.name || CATEGORIES[i.category], dims(i), `${i.qty} ks`].filter(Boolean).join(', ')}`,
-    ...specs(s, i).map(([k, v]) => `   ${k}: ${v}`), i.place && `   Umístění: ${i.place}`, i.note && `   Poznámka: ${i.note.replace(/\s*\n\s*/g, ' ')}`].filter(Boolean).join('\n')).join('\n');
-  const claimLines = (s, c, claims, invoices) => claims.map((x, n) => [
-    (itemLines(s, c.items.filter((i) => i.id === x.item)) || `1. ${x.name}`).replace(/^1\./, `${n + 1}.`),
+  const itemLines = (items) => items.map((i, n) => [`${n + 1}. ${[i.name || CATEGORIES[i.category], dims(i), `${i.qty} ks`].filter(Boolean).join(', ')}`,
+    ...Object.entries(i.params).map(([k, v]) => `   ${k}: ${v}`), i.place && `   Umístění: ${i.place}`, i.note && `   Poznámka: ${i.note.replace(/\s*\n\s*/g, ' ')}`].filter(Boolean).join('\n')).join('\n');
+  const claimLines = (c, claims, invoices) => claims.map((x, n) => [
+    (itemLines(c.items.filter((i) => i.id === x.item)) || `1. ${x.name}`).replace(/^1\./, `${n + 1}.`),
     claims.length > 1 && `   Závada: ${x.text.replace(/\s*\n\s*/g, ' ')}`, invoices && x.invoice && `   Číslo vaší faktury: ${x.invoice}`,
   ].filter(Boolean).join('\n')).join('\n');
   const mailText = (s, key) => { const own = s.settings.mails[key]; return { subject: own?.subject ?? MAILS[key][1], body: own?.body ?? MAILS[key][2] }; };
@@ -1191,7 +1192,7 @@
       cena: c.price === null ? '' : kc(c.price), zbyva: partPaid(c) && rest(c) ? kc(rest(c)) : '', platba: c.payments.length ? kc(c.payments.at(-1).amount) : '', faktura: c.invoiceNo, splatnost: d(invoiceDue(s, c)), podpis: s.settings.signature,
       // Víc reklamovaných kusů: závada je přímo u každého z nich a řádek s {vada} se vynechá.
       vada: claims.length === 1 ? claims[0].text : '', faktura_dodavatele: invoices.length === 1 ? invoices[0] : '',
-      polozky: claims.length ? claimLines(s, c, claims, invoices.length > 1) : itemLines(s, purchase ? itemsOf(c, purchase) : c.items), dodavatel: purchase ? s.suppliers.find((x) => x.id === purchase.supplier)?.name ?? '' : '',
+      polozky: claims.length ? claimLines(c, claims, invoices.length > 1) : itemLines(purchase ? itemsOf(c, purchase) : c.items), dodavatel: purchase ? s.suppliers.find((x) => x.id === purchase.supplier)?.name ?? '' : '',
     };
     const fill = (t) => t.replace(/\{(\w+)\}/g, (all, k) => v[k] ?? all);
     const t = mailText(s, key);
@@ -1327,16 +1328,6 @@
     ['ostatni', '', 'Markýza', 'Markýza se zasekává v půlce.', 'Alfa', null, null, 2200],
   ];
 
-  const GARAGE = { 'Výška překladu (mm)': '220', 'Ostění vlevo (mm)': '150', 'Ostění vpravo (mm)': '180', 'Hloubka garáže (mm)': '5200' };
-  const SAMPLE_VALUES = { ...GARAGE, 'Látka a barva': 'šedá', 'Barva a povrch': 'antracit', 'Barva lamel': 'stříbrná' };
-  /** Vyplní zaměření prvními možnostmi, ať je vidět, jak vypadá hotové. */
-  function sampleMeasure(s, it) {
-    const form = s.settings.forms.find((x) => fold(it.name).includes(fold(x.name).split(' ').at(-1)) && x.category === it.category);
-    if (!form) return;
-    it.form = form.id;
-    for (const x of parseFields(form.fields)) if (x.required) it.params[x.label] = x.options[0] ?? SAMPLE_VALUES[x.label] ?? (x.number ? '250' : 'bílá');
-  }
-
   function addSamples(s) {
     const schedule = plan;
     const crew = s.users.filter((u) => u.installer && u.active).map((u) => u.id);
@@ -1367,7 +1358,6 @@
         });
       }
       if (sup && supplier(sup)) c.purchases.push({ id: newId(s), supplier: supplier(sup), orderedOn: '', invoiceNo: '', invoiceOn: '', note: '' });
-      if (width && done) for (const it of c.items) sampleMeasure(s, it);
       if (i % 4 === 1) { log(s, c, ['Volat předem.', 'Doma až po 15. hodině.', 'Klíče u sousedů.'][i % 3], 'poznamka'); stamp(age); }
       if (viaInquiry && section !== 'servis' && i % 3) { setStep(s, c, 'nabidka', today(-Math.max(0, age - 1))); stamp(Math.max(0, age - 1)); }
       if (viaInquiry) { convert(s, c.id, section); stamp(Math.max(0, age - 1)); }
@@ -1401,7 +1391,6 @@
       const c = add('zakazka', SAMPLE_GOODS[6], age, 1);
       const it = { id: newId(s), category: 'vnitrni', subtype: '', name: 'Horizontální žaluzie', place: 'kuchyň', width: 1200, height: 1350, qty: 2, note: '', supplier: 0, form: 0, params: {} };
       c.items.push(it);
-      sampleMeasure(s, it);
       if (supplier('Climax')) setSupplier(s, c, it, supplier('Climax'));
       if (!waiting || c.purchases.length < 2) return;
       // Objednáno u obou, faktura zatím přišla jen od jednoho.
@@ -1529,7 +1518,7 @@
   }
 
   const api = {
-    FORMS, TURNS, turn, lacks, goodsComing, comesBack, parseFields, missing, specs, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, TURNS, turn, lacks, goodsComing, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,

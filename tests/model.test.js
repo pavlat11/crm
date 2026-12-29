@@ -766,3 +766,20 @@ test('na koho se čeká', () => {
   M.setStep(s, r, 'montaz', M.today());
   eq(who(r), ['', '']);
 });
+
+test('vymyšlené zaměření ze starší ukázky zmizí, vlastní údaje zůstanou', () => {
+  const s = M.emptyState();
+  const c = make(s, 'zakazka');
+  c.phone = '601 000 001';
+  const old = { 'Barva lamel': 'bílá', Ovládání: 'vlevo', Uchycení: 'do křídla' };
+  c.items.push(item(s, { form: 1, params: { ...old } }), item(s, { form: 1, params: { ...old, 'Barva lamel': 'krémová' } }), item(s, { form: 1, params: { ...old, Okno: 'plastové' } }));
+  delete s.samplesClean;
+  M.upgrade(s);
+  eq(c.items.map((i) => Object.keys(i.params).length), [0, 3, 4]);
+  const own = make(s, 'zakazka');
+  own.phone = '777 123 456';
+  own.items.push(item(s, { form: 1, params: { ...old } }));
+  delete s.samplesClean;
+  M.upgrade(s);
+  eq(Object.keys(own.items[0].params).length, 3);
+});
