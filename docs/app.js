@@ -1565,8 +1565,8 @@ const EVERY = { 6: 'Každých 6 měsíců', 12: 'Jednou za rok', 24: 'Jednou za 
 /** Krok na ose: krátký název, ať jsou všechny v jedné řadě, a ikona. */
 const SHORT = { kontakt: 'Kontaktován', nabidka: 'Nabídka', fap: 'Faktura dod.', dorazilo: 'Zboží', termin: 'Termín', montaz: 'Montáž', fav: 'Vyfakturovat', zaplaceno: 'Zaplaceno' };
 const STEP_ICON = { kontakt: 'telefon', zamereno: 'metr', nabidka: 'mail', zaloha: 'penize', objednano: 'vozik', fap: 'faktura', dorazilo: 'balik', termin: 'kalendar', montaz: 'servis', fav: 'odeslat', zaplaceno: 'penezenka', hotovo: 'vlajka', novy: 'zakazka', plan: 'kalendar', dil: 'balik' };
-/** tone: on = hotovo, now = právě na řadě, part = zčásti hotovo, '' = teprve bude. */
-const axisStep = (key, tone, label, small, attrs, title = label) => h`<li class="${tone}" ${tone === 'now' ? raw('aria-current="step"') : ''}><button ${attrs} title="${title}"><i>${icon(STEP_ICON[key])}</i><b>${label}</b><small>${small}</small></button></li>`;
+/** tone: on = hotovo, now = právě na řadě, part = zčásti hotovo (i spolu s now), '' = teprve bude. */
+const axisStep = (key, tone, label, small, attrs, title = label) => h`<li class="${tone}" ${tone.includes('now') ? raw('aria-current="step"') : ''}><button ${attrs} title="${title}"><i>${icon(STEP_ICON[key])}</i><b>${label}</b><small>${small}</small></button></li>`;
 /** Termín montáže má vlastní okno s montéry a zakázkami poblíž. */
 const stepOpener = (c, k) => (k === 'termin' ? h`data-plan="${c.id}" data-install="1"` : k === 'objednano' ? h`data-orders="${c.id}"` : k === 'dorazilo' ? h`data-delivery="${c.id}"` : k === 'zaplaceno' ? h`data-payments="${c.id}"` : k === 'fap' && c.purchases.length ? h`data-arrivals="${c.id}"` : h`data-open="krok-${k}"`);
 const invoiceDay = (c, p) => h`<button class="link" data-arrivals="${c.id}" title="Změnit nebo zrušit">${d(p.invoiceOn)}</button>`;
@@ -1821,7 +1821,7 @@ function pageDetail(c) {
     const some = CRM.partial(c, k);
     const on = c.steps[k] && !some;
     const share = some && k === 'zaplaceno' && c.price ? `${Math.floor((CRM.paid(c) / c.price) * 100)} %` : some;
-    return axisStep(k, on ? 'on' : k === current ? 'now' : some ? 'part' : '', k === 'fav' && on ? 'Vyfakturováno' : SHORT[k] ?? steps[k], some ? share : on ? d(c.steps[k]) : k === current ? 'Teď' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : '', open, some ? `${steps[k]}: zatím ${some}` : steps[k]);
+    return axisStep(k, on ? 'on' : [some && 'part', k === current && 'now'].filter(Boolean).join(' '), k === 'fav' && on ? 'Vyfakturováno' : SHORT[k] ?? steps[k], some ? share : on ? d(c.steps[k]) : k === current ? 'Teď' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : '', open, some ? `${steps[k]}: zatím ${some}` : steps[k]);
   };
   // Vyřízeno se neodškrtává, potvrdí se samo po montáži a zaplacení.
   const closing = job && !repair ? axisStep('hotovo', c.steps.dokonceno ? 'on' : '', 'Vyřízeno', d(c.steps.dokonceno), h`data-do="vyrizeno" data-row="${c.id}" ${c.cancelled ? 'disabled' : ''}`, c.steps.dokonceno || c.cancelled ? 'Vyřízeno' : `Potvrdí se samo. Chybí ${CRM.lacks(c)}`) : '';
