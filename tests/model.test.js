@@ -583,12 +583,11 @@ test('reklamace u dodavatele', () => {
   // Když dorazí až po montáži, plánuje se výměna a reklamace je do ní otevřená.
   M.undoComplaint(s, c, x.id);
   const names = () => M.complaintPath(s, c, x).steps.map((y) => `${y[0]}:${y[2]}`).join(' ');
-  eq([names(), M.complaintPath(s, c, x).wait], ['Odesláno:on Uznáno:on Nový kus dorazil:next Vyřešeno:', 'Čeká na nový kus']);
+  eq([names(), M.complaintPath(s, c, x).wait], ['Odesláno:on Uznáno:on Nový kus dorazil:next Výměna u zákazníka: Vyřešeno:', 'Čeká na nový kus']);
   M.setComplaint(s, c, x.id, 'vyreseno');
-  eq([names(), M.needsExchange(c, x)], ['Odesláno:on Uznáno:on Nový kus dorazil:on Vyřešeno:next', true]);
+  eq([names(), M.needsExchange(c, x)], ['Odesláno:on Uznáno:on Nový kus dorazil:on Výměna u zákazníka:next Vyřešeno:', true]);
   const n = M.createExchange(s, c.id, x.id);
   eq([n.section, n.claim, n.origin, M.needsExchange(c, x), M.complaintPath(s, c, x).over], ['servis', true, c.id, false, false]);
-  eq(M.claimPath(s, n).steps.map((y) => y[2]), ['on', 'next', '']);
   n.steps.montaz = M.today();
   eq(M.complaintPath(s, c, x).over, true);
   delete n.steps.montaz;
@@ -600,6 +599,83 @@ test('reklamace u dodavatele', () => {
   eq(M.serviceState(n), 'novy');
   for (let i = 0; i < 3; i++) M.undoComplaint(s, n, y.id);
   eq(n.complaints, []);
+});
+
+test('jedna reklamace od zákazníka přes dodavatele až po výměnu', () => {
+  const s = M.emptyState();
+  const [sup, other] = s.suppliers.map((x) => x.id);
+  const c = make(s, 'zakazka', { customer: 'Jana Nováková' });
+  c.items.push({ id: 900, category: 'vnitrni', subtype: '', name: 'Plisé', place: '', width: 900, height: 1400, qty: 1, note: '', supplier: sup, form: 0, params: {} });
+  c.purchases.push({ ...buy(s, sup, M.today(-40)), arrivedOn: M.today(-30), invoiceNo: '8009', invoiceOn: M.today(-30) });
+  M.setStep(s, c, 'montaz', M.today(-28));
+  const { n, made: [x] } = M.receiveClaim(s, c.id, { faults: [{ item: 900, text: 'Trhá se' }], receivedOn: M.today(-10) });
+  const at = () => { const p = M.complaintPath(s, n, x); return [p.who, p.act, p.over]; };
+  const names = () => M.complaintPath(s, n, x).steps.map((y) => y[0]);
+  eq([x.supplier, x.invoice, x.deadline, M.allComplaints(s).length, M.allComplaints(s)[0].o === c], [sup, '8009', M.today(20), 1, true]);
+  eq(names(), ['Přijato', 'Odesláno', 'Vyjádření', 'Nový kus dorazil', 'Výměna u zákazníka', 'Vyřešeno']);
+  eq([at(), M.complaintPath(s, n, x).left, M.turn(n).who, [...M.claimed(s)].sort()], [['my', 'odeslat', false], 20, 'my', [c.id, n.id].sort()]);
+  M.setComplaint(s, n, x.id, 'odeslano');
+  eq(at(), ['dodavatel', 'vyjadreni', false]);
+  M.setComplaint(s, n, x.id, 'uznano', { how: 'kus' });
+  M.setComplaint(s, n, x.id, 'vyreseno');
+  eq(at(), ['my', 'termin', false]);
+  M.plan(s, n, { date: M.today(1) });
+  eq([at(), M.lastClaimStep(s, n, x)], [['plan', 'hotovo', false], `termín ${M.d(M.today(1))}`]);
+  M.setStep(s, n, 'montaz', M.today());
+  eq([at(), M.complaintPath(s, n, x).left, M.claimed(s).size], [['', '', true], null, 0]);
+  // Každý krok jde vrátit, až zbude jen smazání. S poslední závadou jde do koše i její servis.
+  const back = [];
+  while (M.lastClaimStep(s, n, x)) { M.undoClaimStep(s, n, x); back.push(at()[1]); }
+  eq(back, ['hotovo', 'termin', 'kus', 'vyjadreni', 'odeslat']);
+  // Závada, kterou opravíme sami, nemá kroky u dodavatele.
+  M.routeComplaint(s, n, x, 0);
+  eq([names(), at(), M.watch(s).filter((w) => w.kind === 'reklamace')], [['Přijato', 'Oprava u zákazníka', 'Vyřešeno'], ['my', 'termin', false], []]);
+  M.routeComplaint(s, n, x, other);
+  eq([x.supplier, x.invoice, at()[1]], [other, '', 'odeslat']);
+  // Lhůta: včas upozorní a po ní je pozdě.
+  x.deadline = M.today(5);
+  eq([M.watch(s).some((w) => w.kind === 'lhuta' && w.claim === x.id), M.complaintPath(s, n, x).left], [true, 5]);
+  x.deadline = M.today(-1);
+  eq(M.complaintPath(s, n, x).late, true);
+  M.addTalk(s, n, x, { text: 'Pošlou nový', person: 'pan Vzorek' });
+  x.vendorNo = 'RK-77';
+  eq([M.search(s, '', { q: 'RK-77' }).length, x.talks[0].user, n.events[0].text.includes('Pošlou nový')], [1, s.me, true]);
+  M.undoClaimStep(s, n, x);
+  eq([n.deleted, M.allComplaints(s)], [true, []]);
+  eq(['Vzor s.r.o.', 'Ukázka a.s.', 'Bytové družstvo X', 'Jan Aska', 'Eva Zasová'].map((customer) => M.firm({ customer })), [true, true, true, false, false]);
+});
+
+test('starší reklamace se spojí a nic se neztratí', () => {
+  const s = M.emptyState();
+  const sup = s.suppliers[0].id;
+  const job = (name) => {
+    const c = make(s, 'zakazka', { customer: name });
+    c.items.push({ id: M.newId(s), category: 'vnitrni', subtype: '', name: 'Plisé', place: '', width: 900, height: 1400, qty: 1, note: '', supplier: sup, form: 0, params: {} });
+    M.setStep(s, c, 'montaz', M.today(-20));
+    return c;
+  };
+  const [a, b, e] = [job('Jana'), job('Petr'), job('Eva')];
+  const old = (c, text) => { const x = M.complain(s, c, { item: c.items[0].id, supplier: sup, text }); for (const k of ['source', 'receivedOn', 'deadline', 'vendorNo', 'own', 'talks']) delete x[k]; return x; };
+  // a: stejná závada zapsaná u dodavatele i jako servis, b: jen servis, e: jen u dodavatele a servis s výměnou.
+  const x = old(a, 'Praskla lišta');
+  a.photos.push({ id: 'f1', item: a.items[0].id, at: M.today(), kind: '', complaint: x.id }, { id: 'f2', item: 0, at: M.today(), kind: 'po' });
+  const na = M.createClaim(s, a.id, 'zákazník: lišta', true);
+  const nb = M.createClaim(s, b.id, 'vrže', false);
+  M.plan(s, nb, { date: M.today(2) });
+  const y = old(e, 'Jiný odstín');
+  M.setComplaint(s, e, y.id, 'vyreseno');
+  y.installed = true;
+  const ne = M.createExchange(s, e.id, y.id);
+  delete s.claimsLinked;
+  const events = s.cases.reduce((n, c) => n + c.events.length, 0);
+  M.upgrade(s);
+  const all = M.allComplaints(s);
+  eq(all.map(({ c, x: z }) => [c.id, z.id === x.id || z.id === y.id, z.text, z.source]), [[e.id, true, 'Jiný odstín', ''], [na.id, true, 'Praskla lišta', 'zakaznik'], [nb.id, false, 'vrže', 'zakaznik']]);
+  eq([x.talks[0].text, na.photos.map((p) => p.id), a.photos.map((p) => p.id), na.photos[0].item === na.items[0].id], ['zákazník: lišta', ['f1'], ['f2'], true]);
+  eq([M.complaintPath(s, e, y).v.id, all[2].path.act, s.cases.reduce((n, c) => n + c.events.length, 0)], [ne.id, 'hotovo', events]);
+  const again = structuredClone(s);
+  M.upgrade(s);
+  eq(JSON.stringify(s), JSON.stringify(again));
 });
 
 test('historie: kdo, co a dřív → teď', () => {

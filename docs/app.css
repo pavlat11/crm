@@ -425,3 +425,18 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .item .rek{margin-top:4px}.openclaims{padding-block:4px}
 @media(max-width:480px){.kcard>summary,.fold>summary{padding-inline:14px!important;gap:9px}.kb,.fold>div{padding-inline:14px}.detail .hc{padding-inline:14px}.hc>.hh{margin-inline:-14px!important;padding-inline:14px}}
 @media(max-width:350px){.goods>summary .btn{padding-inline:9px!important}.goods>summary{gap:6px!important}.goods>summary small{display:none}.goods>summary h2{margin-right:auto!important}}
+/* Reklamace: zbývající lhůta, osa a okno pro novou */
+.left{flex:none;padding:1px 8px;border-radius:5px;background:#eceff2;color:#39424c;font:650 12.5px/1.5 Inter,sans-serif;white-space:nowrap}.left.soon{background:#ffe6bd;color:#6b3a00}.left.bad{background:var(--badbg);color:var(--bad)}.sums b.soon{color:#8a5200}.sums b.bad{color:var(--bad)}
+.jobs .c1:has(.left){display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}.jobs .c1:has(.left) .open{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}.claims .c3 small{color:var(--soft)}
+.flow.claimflow{max-width:860px}.flow .refused{--c:var(--bad);--t:#fff}.flow.claimflow b{white-space:normal}.cp-main b a{color:inherit}.fault{margin:0 0 4px}.fault small{color:var(--soft)}
+.talk{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;margin-bottom:12px}@media(max-width:480px){.talk{grid-template-columns:minmax(0,1fr) auto}.talk input:first-child{grid-column:1/-1}}
+.newclaim .byus,.newclaim:has([name=route][value=sami]:checked) .byvendor,.newclaim:has([name=source][value=my]:checked) .bycustomer,form:has([data-claimlimit]:not(:checked)) .limit{display:none}.newclaim:has([name=route][value=sami]:checked) .byus{display:inline-flex}
+@container(min-width:700.1px){.jobs.claims .tr{grid-template-columns:64px minmax(0,1.15fr) minmax(0,.7fr) minmax(0,1.7fr) minmax(0,.75fr) minmax(0,1.35fr) 170px}}
+.claims .wh.late{color:var(--ink)}.claims .wh.late+small{color:var(--warn);font-weight:650}.claims .c6 small{white-space:nowrap}
+@container(max-width:480px){.flow.claimflow b{font-size:11.5px;letter-spacing:-.03em}.flow.claimflow small{font-size:11.5px}}
+@container(min-width:700.1px) and (max-width:980px){.jobs.claims .tr{grid-template-columns:64px minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,1.3fr) 170px}}
+@container(max-width:700px){.claims .c6,.claims .c6 .wh{white-space:normal!important}}
+@container(max-width:300px){.flow.claimflow:has(li:nth-child(5)){grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}.flow.claimflow:has(li:nth-child(5)) li:nth-child(4)::before{display:none}}
+@media(max-width:350px){.casehead:has(.claimflow) .crumb{max-width:calc(100% - 128px)}}
+@media(max-width:480px){.axis:has(li:nth-child(5)){flex-wrap:wrap;row-gap:10px}.axis:has(li:nth-child(5)) li{flex:0 0 33.33%}}
+@media(max-width:350px){.casehead:has(.claimflow) .sums b{font-size:13px}.casehead:has(.claimflow) .sums>span{padding-inline:7px}}
