@@ -1950,7 +1950,6 @@ function render() {
       if (a.top < b.top || a.bottom > b.bottom) left.scrollTop += a.top - b.top - (b.height - a.height) / 2;
     }
   }
-  pointNow();
   scrollTo(0, keep);
 }
 /** Spodní lišta na mobilu drží u okraje toho, co je opravdu vidět, i po přiblížení. Při psaní ustoupí klávesnici. */
@@ -1968,16 +1967,6 @@ for (const kind of ['resize', 'scroll']) window.visualViewport?.addEventListener
 // iPhone po zavření klávesnice hlásí nové rozměry se zpožděním.
 document.addEventListener('focusout', () => { for (const wait of [100, 400]) setTimeout(holdBar, wait); });
 
-/** Šipka rozbaleného kroku míří na jeho kolečko na ose. */
-function pointNow() {
-  const box = app.querySelector('.nowbox');
-  const flow = app.querySelector('.flow');
-  const li = flow && (flow.querySelector('.now') ?? flow.querySelector('.next') ?? flow.querySelector('.part'));
-  if (!box || !li) return;
-  const x = li.getBoundingClientRect().left + li.offsetWidth / 2 - box.getBoundingClientRect().left;
-  box.style.setProperty('--x', `${Math.min(box.offsetWidth - 24, Math.max(24, x))}px`);
-}
-addEventListener('resize', pointNow);
 /** Po změně šířky okna nebo menu přidá či schová seznam vedle záznamu. Rozdělané okno nechá být. */
 function refit() {
   if (S && !isInstaller() && /^#\/z\/\d+$/.test(location.hash) && split() !== Boolean(app.querySelector('.panes')) && !document.querySelector('dialog[open]')) render();
@@ -2087,7 +2076,6 @@ const ACTIONS = {
     localStorage.setItem(menuKey, document.body.classList.contains('slim') ? '' : '1');
     applyMenu();
     refit();
-    pointNow();
     return null; // stránka se nepřekresluje, rozepsaný formulář zůstane
   },
   celasirka() { fullWidth = split(); },
