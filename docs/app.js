@@ -1591,21 +1591,27 @@ function paymentsSum(c) {
   if (CRM.depositState(c)) return [CRM.depositState(c) === 'nova' ? 'Záloha není vystavená' : 'Čeká se na zálohu', 'wait'];
   return [c.price === null ? 'zatím nic' : 'zatím nezaplaceno', ''];
 }
-/** Cena, Zaplaceno, Zbývá. Stejné v hlavičce detailu i v kartě Platby, z hlavičky je nesmí vytlačit žádná úprava vzhledu. */
-function sums(c) {
+/** Cena, Zaplaceno, Zbývá v jednom bloku s proužkem. Stejné v hlavičce detailu i v kartě Platby, z hlavičky je nesmí vytlačit žádná úprava vzhledu. */
+function sums(c, attrs = '') {
   const [paid, rest] = [CRM.paid(c), CRM.rest(c)];
   const cell = (label, value, tone = '') => h`<span class="${tone}"><small>${label}</small><b>${value}</b></span>`;
-  const price = c.price === null ? '' : cell('Cena', kc(c.price));
-  if (c.free) return h`${price}${cell('Platba', 'Bez placení')}`;
-  const over = c.price !== null && paid > c.price ? cell('Přeplaceno', kc(paid - c.price), 'due') : '';
-  if (c.steps.zaplaceno) return h`${price}${cell('Zaplaceno', h`${icon('check')}${paid ? kc(paid) : 'Celé'}`, 'full')}${over}`;
-  return h`${price}${cell('Zaplaceno', kc(paid))}${rest === null ? '' : cell('Zbývá', kc(rest), 'due')}${over}`;
+  const late = rest !== 0 && [c.invoiceDue, CRM.depositState(c) === 'vystavena' && c.deposit.dueOn].some((day) => day && day < today());
+  const cells = [c.price === null ? '' : cell('Cena', kc(c.price))];
+  if (c.section !== 'poptavka') {
+    if (c.free) cells.push(cell('Platba', 'Bez placení'));
+    else if (c.steps.zaplaceno) cells.push(cell('Zaplaceno', h`${icon('check')}${paid ? kc(paid) : 'Celé'}`, 'full'));
+    else cells.push(cell('Zaplaceno', kc(paid)), rest === null ? '' : cell(late ? 'Po splatnosti' : 'Zbývá', kc(rest), late ? 'due late' : 'due'));
+    if (!c.free && c.price !== null && paid > c.price) cells.push(cell('Přeplaceno', kc(paid - c.price), 'due'));
+  }
+  const part = c.steps.zaplaceno ? 100 : c.price ? Math.min(100, Math.round((paid / c.price) * 100)) : 0;
+  const bar = c.free || c.section === 'poptavka' || (c.price === null && !c.steps.zaplaceno) ? '' : 'bar';
+  const tag = attrs ? 'button' : 'div';
+  return raw(`<${tag} class="sums ${bar}" style="--p:${part}%" ${attrs ? attrs.s : ''}>${cells.map((x) => x.s ?? '').join('')}</${tag}>`);
 }
 function moneyHead(c) {
-  const known = c.price !== null || c.payments.length || c.steps.zaplaceno;
-  if (c.section === 'poptavka') return c.price === null ? '' : h`<button class="sums" data-cost="${c.id}" title="Změnit cenu"><span><small>Cena</small><b>${kc(c.price)}</b></span></button>`;
-  if (!known && !c.free) return c.section === 'servis' || c.cancelled ? '' : h`<div class="sums"><button class="link" data-cost="${c.id}">Doplnit cenu</button></div>`;
-  return c.free || c.cancelled ? h`<div class="sums">${sums(c)}</div>` : h`<button class="sums" data-payments="${c.id}" title="Zapsat platbu">${sums(c)}</button>`;
+  if (c.section === 'poptavka') return c.price === null ? '' : sums(c, h`data-cost="${c.id}" title="Změnit cenu"`);
+  if (c.price === null && !c.payments.length && !c.steps.zaplaceno && !c.free) return c.section === 'servis' || c.cancelled ? '' : h`<button class="link addcost" data-cost="${c.id}">Doplnit cenu</button>`;
+  return c.free || c.cancelled ? sums(c) : sums(c, h`data-payments="${c.id}" title="Zapsat platbu"`);
 }
 
 const isDeposit = (p) => /záloh/i.test(p.note);
@@ -1631,12 +1637,10 @@ function paymentRows(c) {
   return rows;
 }
 function paymentsCard(c) {
-  const [paid, rows] = [CRM.paid(c), paymentRows(c)];
+  const rows = paymentRows(c);
   const done = c.free || c.steps.zaplaceno;
-  const part = c.steps.zaplaceno ? 100 : c.price ? Math.min(100, Math.round(paid / c.price * 100)) : 0;
   const more = !done && !c.cancelled;
-  return h`<section class="card payments"><h2>Platby</h2><div class="paytop"><div class="sums">${sums(c)}</div>${more ? h`<button class="btn small" data-payments="${c.id}">${icon('plus')}Zapsat platbu</button>` : ''}</div>
-    ${c.free || c.price === null && !c.steps.zaplaceno ? '' : h`<div class="paybar" role="img" aria-label="Zaplaceno ${part} %"><i class="${part === 100 ? 'full' : ''}" style="width:${part}%"></i></div>`}
+  return h`<section class="card payments"><h2>Platby</h2><div class="paytop">${sums(c)}${more ? h`<button class="btn small" data-payments="${c.id}">${icon('plus')}Zapsat platbu</button>` : ''}</div>
     ${rows.length ? h`<div class="pays"><div class="pay th"><span>Datum</span><span>Za co</span><span>Způsob</span><span>Stav</span><span class="p5">Částka</span><span></span></div>${rows}</div>` : c.free ? '' : h`<p class="none">Zatím žádná platba.</p>`}
     ${c.free || c.cancelled ? '' : h`<p class="payfoot"><span>Jak zaplatí: <button class="link" data-cost="${c.id}">${c.pay ? PAYS[c.pay].toLowerCase() : 'zatím nevíme'}</button></span>${c.price === null ? h`<button class="link" data-cost="${c.id}">Doplnit cenu</button>` : h`<button class="link" data-cost="${c.id}">Změnit cenu</button>`}${c.section === 'servis' || c.deposit || done || c.steps.montaz ? '' : h`<button class="link" data-deposit="${c.id}">Přidat zálohu</button>`}</p>`}</section>`;
 }
