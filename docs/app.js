@@ -1613,7 +1613,7 @@ function sums(c, attrs = '') {
     if (!c.free && c.price !== null && paid > c.price) cells.push(cell('Přeplaceno', kc(paid - c.price), 'due'));
   }
   const part = c.steps.zaplaceno ? 100 : c.price ? Math.min(100, Math.round((paid / c.price) * 100)) : 0;
-  const bar = c.free || c.section === 'poptavka' || (c.price === null && !c.steps.zaplaceno) ? '' : 'bar';
+  const bar = c.free || c.section === 'poptavka' || (c.price === null && !c.steps.zaplaceno) ? '' : `bar ${c.steps.zaplaceno ? 'done' : late ? 'over' : ''}`;
   const tag = attrs ? 'button' : 'div';
   return raw(`<${tag} class="sums ${bar}" style="--p:${part}%" ${attrs ? attrs.s : ''}>${cells.map((x) => x.s ?? '').join('')}</${tag}>`);
 }
