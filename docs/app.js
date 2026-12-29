@@ -105,6 +105,7 @@ const PATHS = {
   hledat: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   mapa: '<path d="M12 21s7-6.2 7-11.500a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   mail: '<path d="M3 6h18v13H3zM3 7l9 7 9-7"/>',
+  zpet: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   pozor: '<path d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/>',
   foto: '<path d="M4 8h4l1.5-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   check: '<path d="m5 12.5 4.5 4.500L19 7.5"/>',
@@ -651,6 +652,35 @@ function popup(html, id) {
   document.body.insertAdjacentHTML('beforeend', html.s);
   const box = document.getElementById(id);
   box.addEventListener('close', () => box.remove());
+  box.showModal();
+}
+/* Karta zákazníka jako okno nad záznamem. Má vlastní krok v historii, takže ji zavře i tlačítko Zpět v prohlížeči. */
+const cardBox = () => document.getElementById('karta');
+function fillCard() {
+  const box = cardBox();
+  if (!box) return;
+  const c = CRM.find(S, caseId());
+  const x = c && customerOf(c);
+  if (!x) return box.close();
+  const back = c.section === 'poptavka' ? 'poptávku' : c.section === 'servis' ? 'servis' : 'zakázku';
+  const top = box.scrollTop;
+  box.innerHTML = h`<div class="kbar"><button class="btn small" data-close>${icon('zpet')}Zpět na ${back} ${CRM.numberOf(c)}</button><button type="button" class="mx" data-close aria-label="Zavřít" title="Zavřít">×</button></div><div class="kbody">${pageCustomer(x.key)[1]}</div>`.s;
+  box.scrollTop = top;
+}
+/** Okno se řídí krokem v historii: Zpět ho zavře, Vpřed zase otevře. */
+function syncCard() {
+  const want = history.state?.card && /^#\/z\/\d+$/.test(location.hash);
+  if (!want) return cardBox()?.close();
+  if (cardBox()) return;
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="karta" aria-label="Karta zákazníka"></dialog>');
+  const box = cardBox();
+  box.addEventListener('close', (ev) => {
+    if (ev.target !== box) return;
+    box.remove();
+    if (history.state?.card) history.back();
+  });
+  box.addEventListener('click', (ev) => { if (ev.target === box) box.close(); });
+  fillCard();
   box.showModal();
 }
 /** Kdo je poblíž, sbalené do jednoho řádku: k naplánované cestě se jde přidat, čekající vzít rovnou s sebou. */
@@ -1892,7 +1922,7 @@ function pageDetail(c) {
       ${info('Telefon', c.phone && h`<a href="${phoneLink(c)}">${c.phone}</a>`)}
       ${info('Adresa', c.address && h`<a target="_blank" rel="noopener noreferrer" href="${mapLink(c)}">${c.address}</a>`)}
       ${c.email ? info('E-mail', c.email) : ''}${c.contact ? info('Kontakt', c.contact) : ''}</dl>
-      <div class="cardacts"><button class="btn small" data-mail="${c.plannedOn && !CRM.planDone(c) ? KIND_MAIL[CRM.kindOf(c)] : 'volny'}" data-row="${c.id}" title="Napsat e-mail">${icon('mail')}E-mail</button><a class="btn small" href="${customerHref(client.key)}" title="${others ? `Další záznamy zákazníka: ${others}` : 'Karta zákazníka'}">Karta zákazníka${others ? h`<small class="cnt">${others}</small>` : ''}</a></div></section>
+      <div class="cardacts"><button class="btn small" data-mail="${c.plannedOn && !CRM.planDone(c) ? KIND_MAIL[CRM.kindOf(c)] : 'volny'}" data-row="${c.id}" title="Napsat e-mail">${icon('mail')}E-mail</button><a class="btn small" data-card href="${customerHref(client.key)}" title="${others ? `Další záznamy zákazníka: ${others}` : 'Karta zákazníka'}">Karta zákazníka${others ? h`<small class="cnt">${others}</small>` : ''}</a></div></section>
     <section class="card" id="termin"><h2>Realizace</h2><dl class="info">
       ${info('Termín', c.plannedOn && `${dayName(c.plannedOn)}${c.plannedTime ? ` v ${c.plannedTime}` : ''}${c.plannedHours ? `, ${String(c.plannedHours).replace('.', ',')} h` : ''}`, 'zatím není')}
       ${info('Montéři', c.users.length && h`<span class="crew">${people(c).map((u) => h`<span>${badge(u)}${u.name}</span>`)}</span>`, 'nikdo')}
@@ -2050,6 +2080,7 @@ function render() {
     }
   }
   scrollTo(0, keep);
+  fillCard();
 }
 /** Spodní lišta na mobilu drží u okraje toho, co je opravdu vidět, i po přiblížení. Při psaní ustoupí klávesnici. */
 function holdBar() {
@@ -2073,6 +2104,7 @@ function refit() {
 addEventListener('resize', refit);
 function go(hash) {
   if (location.hash === hash) onNavigate();
+  else if (cardBox()) location.replace(hash); // Zpět pak vede rovnou na původní záznam
   else location.hash = hash; // překreslí hashchange
 }
 let pendingFlash = null;
@@ -2688,6 +2720,7 @@ const ACTIONS = {
       x.cases.forEach((c) => { Object.assign(c, data); });
       return x.cases[0].id;
     });
+    if (cardBox()) return undefined;
     pendingFlash = 'Uloženo.';
     go(customerHref(customerOf(CRM.find(S, first)).key));
     return null;
@@ -2978,7 +3011,7 @@ document.addEventListener('click', (ev) => {
   }
   const vendor = t.closest('[data-complain], [data-claimmail], [data-verdict]');
   if (vendor) {
-    vendor.closest('dialog')?.close();
+    vendor.closest('dialog:not(#karta)')?.close();
     const { complain, claimmail, verdict, row, purchase, pick } = vendor.dataset;
     if (complain) openComplaint(Number(complain), Number(purchase) || 0, Number(pick) || 0);
     else if (claimmail) openClaimMail(Number(row), Number(claimmail));
@@ -3018,7 +3051,7 @@ document.addEventListener('click', (ev) => {
     return;
   }
   if (order) {
-    order.closest('dialog')?.close();
+    order.closest('dialog:not(#karta)')?.close();
     openOrder(Number(order.dataset.row), Number(order.dataset.order), order.dataset.key);
     return;
   }
@@ -3030,11 +3063,25 @@ document.addEventListener('click', (ev) => {
   }
   if (opener) {
     ev.preventDefault();
-    opener.closest('dialog')?.close();
+    opener.closest('dialog:not(#karta)')?.close();
     document.getElementById(opener.dataset.open).showModal();
     return;
   }
   if (t.closest('[data-close], dialog .choices a, #okno a')) t.closest('dialog').close();
+  const plain = !ev.ctrlKey && !ev.metaKey && !ev.shiftKey;
+  if (plain && t.closest('[data-card]')) {
+    ev.preventDefault();
+    history.pushState({ card: 1 }, '');
+    syncCard();
+    return;
+  }
+  const inCard = plain && t.closest('#karta a[href^="#/"]');
+  if (inCard) {
+    ev.preventDefault();
+    if (inCard.getAttribute('href') === location.hash) cardBox().close();
+    else go(inCard.getAttribute('href'));
+    return;
+  }
   const button = t.closest('button[data-do]');
   if (button) perform(button).then(() => document.getElementById('prohlizec')?.close());
   const photo = t.closest('[data-photo]');
@@ -3332,14 +3379,15 @@ document.addEventListener('focusout', (ev) => {
   if (label && !label.contains(ev.relatedTarget)) setTimeout(() => label.querySelector('.suggestions')?.remove(), 200);
 });
 
-addEventListener('hashchange', () => { if (S) onNavigate(); });
+addEventListener('hashchange', () => { if (S) { cardBox()?.remove(); onNavigate(); syncCard(); } });
+addEventListener('popstate', () => { if (S) syncCard(); });
 otherTabs?.addEventListener('message', async () => {
   await load();
   // Rozepsaný formulář nepřekreslovat, uloží se stejně nad čerstvými daty.
   if (!document.querySelector('dialog[open], form.big, form.invoice')) render();
 });
 
-load().then(render).catch((e) => {
+load().then(render).then(syncCard).catch((e) => {
   console.error(e);
   app.innerHTML = '<main><div class="notice"><h1>Data se nepodařilo otevřít</h1><p>Prohlížeč nepovolil ukládání. Zkuste to mimo anonymní okno.</p></div></main>';
 });
