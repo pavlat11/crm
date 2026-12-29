@@ -1934,6 +1934,7 @@ function render() {
   const [nav, content, q] = route();
   app.innerHTML = layout(nav, content, q);
   applyMenu();
+  holdBar();
   document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Firma Janů CRM`;
   app.querySelectorAll('[data-src]').forEach(async (img) => { img.src = await photoUrl(img.dataset.src); });
   app.querySelectorAll(SIDEWAYS).forEach((x, i) => { if (side[i]) x.scrollLeft = side[i]; });
@@ -1954,6 +1955,21 @@ function render() {
   pointNow();
   scrollTo(0, keep);
 }
+/** Spodní lišta na mobilu drží u okraje toho, co je opravdu vidět, i po přiblížení. Při psaní ustoupí klávesnici. */
+function holdBar() {
+  const view = window.visualViewport;
+  const bar = app.querySelector('.side');
+  if (!view || !bar || innerWidth > 820) return;
+  const field = document.activeElement?.matches('input:not([type=checkbox], [type=radio], [type=file]), textarea');
+  document.body.classList.toggle('typing', Boolean(field) && view.height * view.scale < document.documentElement.clientHeight - 120);
+  const now = parseFloat(bar.style.getPropertyValue('--nudge')) || 0;
+  const move = Math.round(view.offsetTop + view.height - (bar.getBoundingClientRect().bottom - now));
+  bar.style.setProperty('--nudge', `${Math.abs(move) > 1 ? move : 0}px`);
+}
+for (const kind of ['resize', 'scroll']) window.visualViewport?.addEventListener(kind, holdBar);
+// iPhone po zavření klávesnice hlásí nové rozměry se zpožděním.
+document.addEventListener('focusout', () => { for (const wait of [100, 400]) setTimeout(holdBar, wait); });
+
 /** Šipka rozbaleného kroku míří na jeho políčko na ose, i když se osa posune. */
 function pointNow() {
   const box = app.querySelector('.nowbox');
