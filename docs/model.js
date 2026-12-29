@@ -1324,7 +1324,7 @@
     const form = s.settings.forms.find((x) => fold(it.name).includes(fold(x.name).split(' ').at(-1)) && x.category === it.category);
     if (!form) return;
     it.form = form.id;
-    for (const x of parseFields(form.fields)) if (x.required) it.params[x.label] = x.options[0] ?? (x.number ? '250' : 'bílá');
+    for (const x of parseFields(form.fields)) if (x.required) it.params[x.label] = x.options[0] ?? (x.number ? (/Hloubka garáže/.test(x.label) ? '5200' : '250') : 'bílá');
   }
 
   function addSamples(s) {

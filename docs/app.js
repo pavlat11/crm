@@ -105,6 +105,7 @@ const PATHS = {
   hledat: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   mapa: '<path d="M12 21s7-6.2 7-11.500a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   mail: '<path d="M3 6h18v13H3zM3 7l9 7 9-7"/>',
+  pozor: '<path d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/>',
   foto: '<path d="M4 8h4l1.5-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   check: '<path d="m5 12.5 4.5 4.500L19 7.5"/>',
   nastenka: '<path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z"/>',
@@ -1521,15 +1522,40 @@ const productRow = () => h`<div class="prow"><div class="prow-main">
     <button type="button" class="link danger" data-do="radekpryc">Odebrat</button></div></div>`;
 
 const photoThumb = (p) => h`<a href="#" data-photo="${p.id}"><img data-src="${p.id}" alt="Fotka ze dne ${d(p.at)}, otevřít"></a>`;
+const photoAdd = (item, kind = '') => h`<form class="addphoto" data-do="fotky" data-item="${item}" data-kind="${kind}" data-auto><label title="Přidat foto">${icon('foto')}<input type="file" accept="image/*" multiple aria-label="Přidat foto"></label></form>`;
 const photosHtml = (c, item, kind = '') => h`<div class="photos">${c.photos.filter((p) => p.item === item && (p.kind ?? '') === kind).map(photoThumb)}
-  <form class="addphoto" data-do="fotky" data-item="${item}" data-kind="${kind}" data-auto><label title="Přidat foto">${icon('foto')}<input type="file" accept="image/*" multiple aria-label="Přidat foto"></label></form></div>`;
+  ${photoAdd(item, kind)}</div>`;
 
 const num = (n) => (n ? String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0') : '?');
 const paramsText = (it) => Object.entries(it.params).map(([k, v]) => `${k}: ${v}`).join(', ');
-const itemRow = (c, it, n) => h`<article class="item"><span class="pos">${n + 1}</span>
-  <div class="name"><b>${it.name || CATEGORIES[it.category]}</b>${it.place ? h`<small>${it.place}</small>` : ''}${catLabel(it) !== catLabel(c) ? h`<small>${catLabel(it)}</small>` : ''}${it.supplier && c.purchases.length > 1 ? h`<small><b>${supplierName(it.supplier)}</b></small>` : ''}${paramsText(it) ? h`<small>${paramsText(it)}</small>` : ''}${it.note ? h`<small class="note">${it.note}</small>` : ''}</div>
-  <span class="size">${it.width || it.height ? `${num(it.width)} × ${num(it.height)}` : '–'}</span><span class="num2">${it.qty} ks</span>
-  ${photosHtml(c, it.id)}<div class="iacts">${c.complaints.some((x) => x.item === it.id && !x.solvedOn) ? h`<span class="pill part">Reklamuje se</span>` : canComplain(c) ? h`<button class="quiet" data-complain="${c.id}" data-pick="${it.id}" aria-label="Reklamovat produkt ${n + 1}">Reklamovat</button>` : ''}<button class="edit" data-open="produkt-${it.id}" aria-label="Upravit produkt ${n + 1}" title="Upravit">${icon('upravit')}</button></div></article>${itemForm(c, it)}`;
+const countOf = (n, one, few, many) => `${n} ${n === 1 ? one : n < 5 ? few : many}`;
+/** Produkt jako řádek: fotka, název, rozměr a počet. Zaměřené údaje a další fotky se rozbalí kliknutím. */
+function itemRow(c, it, n) {
+  const params = Object.entries(it.params);
+  const photos = c.photos.filter((p) => p.item === it.id && !p.kind);
+  const more = params.length ? countOf(params.length, 'údaj', 'údaje', 'údajů') : photos.length ? countOf(photos.length, 'fotka', 'fotky', 'fotek') : '';
+  const key = `${c.id}-p${it.id}`;
+  const open = more && (folds.get(key) ?? c.items.length === 1);
+  const waits = !c.steps.zamereno && !c.steps.montaz && !c.cancelled && c.section !== 'servis';
+  const info = [it.place, catLabel(it) !== catLabel(c) && catLabel(it)].filter(Boolean).join(' · ');
+  return h`<article class="item ${more ? 'can' : ''} ${open ? 'open' : ''}" data-key="${key}">
+    <div class="ph">${photos.length ? h`${photoThumb(photos[0])}${photos.length > 1 ? h`<em aria-hidden="true">${photos.length}</em>` : ''}` : photoAdd(it.id)}</div>
+    <div class="name"><b>${it.name || CATEGORIES[it.category]}</b>${info || more ? h`<small>${info}${info && more ? ' · ' : ''}${more ? h`<button class="spread" data-spread aria-expanded="${open ? 'true' : 'false'}">${more}</button>` : ''}</small>` : ''}
+      ${it.note ? h`<span class="warnnote">${icon('pozor')}<span>${it.note}</span></span>` : ''}${c.complaints.some((x) => x.item === it.id && !x.solvedOn) ? h`<span class="pill part">Reklamuje se</span>` : ''}</div>
+    ${it.width || it.height ? h`<span class="size">${num(it.width)} × ${num(it.height)}<small> mm</small></span>` : waits ? h`<a class="size add" href="#/zamerit/${c.id}/${it.id}">Doplnit rozměry</a>` : h`<span class="size none">bez rozměrů</span>`}
+    <span class="qty">${it.qty} ks</span><i class="chev" aria-hidden="true"></i>
+    <details class="dots"><summary aria-label="Možnosti produktu ${n + 1}" title="Upravit, zaměřit, reklamovat">${DOTS}</summary><div><button data-open="produkt-${it.id}">${icon('upravit')}Upravit</button><a href="#/zamerit/${c.id}/${it.id}">${icon('metr')}Zaměřit</a>${canComplain(c) ? h`<button data-complain="${c.id}" data-pick="${it.id}">${icon('reklamace')}Reklamovat</button>` : ''}</div></details>
+    ${more ? h`<div class="spec">${params.length ? h`<dl>${params.map(([k, v]) => { const len = k.endsWith(' (mm)'); return h`<div><dt>${len ? k.slice(0, -5) : k}</dt><dd>${len && /^\d+$/.test(v) ? `${num(v)} mm` : v}</dd></div>`; })}</dl>` : ''}${photos.length ? photosHtml(c, it.id) : ''}</div>` : ''}</article>`;
+}
+/** Po dodavatelích se řádky dělí, až když je jich v zakázce víc. */
+function goodsCard(c) {
+  const groups = new Map();
+  c.items.forEach((it) => groups.set(it.supplier, [...(groups.get(it.supplier) ?? []), it]));
+  const pieces = (list) => `${list.reduce((sum, it) => sum + it.qty, 0)} ks`;
+  return h`<section class="card goods"><div class="goodstop"><h2>Produkty</h2>${c.items.length ? h`<small>${pieces(c.items)}</small>` : ''}<a class="btn small" href="#/zamerit/${c.id}">${icon('metr')}Zaměřit</a><button class="btn small" data-open="produkt-novy" aria-label="Přidat produkt">${icon('plus')}Přidat</button></div>
+    ${c.items.length ? [...groups].map(([id, list]) => h`${groups.size > 1 ? h`<h3>${id ? supplierName(id) : 'Bez dodavatele'}<small>${pieces(list)}</small></h3>` : ''}${list.map((it) => itemRow(c, it, c.items.indexOf(it)))}`) : h`<p class="empty">Zatím žádné produkty. Přidejte výrobek s rozměry, poznámkou a fotkou.</p>`}</section>
+    ${c.items.map((it) => itemForm(c, it))}${itemForm(c)}`;
+}
 
 const itemForm = (c, it) => h`<dialog id="produkt-${it?.id ?? 'novy'}" class="wide"><form data-do="produkt" data-item="${it?.id ?? ''}">
   <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>${categoryFields(it?.category ?? c.category, it?.subtype ?? c.subtype)}
@@ -1796,9 +1822,6 @@ function pageDetail(c) {
   const loose = c.photos.filter((p) => !p.item).length;
   const info = (label, value, empty = '–') => h`<div><dt>${label}</dt><dd>${value || h`<span class="none">${empty}</span>`}</dd></div>`;
   const panes = {
-    produkty: ['Produkty', c.items.reduce((sum, i) => sum + i.qty, 0), h`<div class="panehead"><a class="btn small" href="#/zamerit/${c.id}">${icon('metr')}Zaměřit</a><button class="btn small" data-open="produkt-novy">${icon('plus')}Přidat produkt</button></div>
-      ${c.items.length ? h`<div class="goodshead" aria-hidden="true"><span>#</span><span>Produkt</span><span>Š × V (mm)</span><span class="num2">Počet</span><span>Fotky</span></div>${c.items.map((it, n) => itemRow(c, it, n))}`
-    : h`<p class="empty">Zatím žádné produkty. Přidejte výrobek s rozměry, poznámkou a fotkou.</p>`}${itemForm(c)}`],
     nakup: ['Objednávky', c.purchases.length, h`${c.purchases.length ? h`<div class="orders"><div class="or th"><span>Dodavatel a produkty</span><span>Objednáno</span><span>Dodání</span><span>Faktura (FAP)</span></div>
         ${c.purchases.map((p) => h`<div class="or"><div><b>${supplierName(p.supplier)}</b><small>${goods({ items: CRM.itemsOf(c, p) }) || 'bez přiřazených produktů'}</small>${p.note ? h`<small class="note">${p.note}</small>` : ''}</div><span>${p.orderedOn ? tick(1, h`<button class="link" data-orders="${c.id}" title="Změnit nebo zrušit">${d(p.orderedOn)}</button>`) : idle || c.steps.montaz ? h`<span class="none">${idle ? 'ne' : 'nezapsáno'}</span>` : tick(0, 'zatím ne')}</span><span>${p.stornoOn ? 'objednávka zrušená' : p.arrivedOn ? tick(1, h`<button class="link" data-delivery="${c.id}" title="Změnit nebo zrušit">${d(p.arrivedOn)}</button>`) : (!p.orderedOn && !c.steps.montaz) || c.cancelled ? h`<span class="none">zatím ne</span>` : h`${c.steps.montaz ? h`<span class="none">nezapsáno</span>` : tick(0, p.dueOn ? `slíbeno ${d(p.dueOn)}` : 'čeká se')} <button class="btn small primary" data-delivery="${c.id}">Dorazilo</button>`}</span><span>${CRM.invoiced(p) ? tick(1, p.invoiceNo ? h`<a href="${href('faktury', { dod: p.supplier, fa: p.invoiceNo })}">${p.invoiceNo}</a> z ${invoiceDay(c, p)}` : h`přišla ${invoiceDay(c, p)}`) : (!p.orderedOn && !c.steps.montaz) || idle || p.stornoOn ? h`<span class="none">zatím ne</span>` : tick(0, 'čeká se')}</span>
           <span class="oracts">${c.cancelled ? '' : CRM.pending(p) && !c.steps.montaz ? h`<button class="btn small primary" data-orders="${c.id}">Objednat</button>` : CRM.invoiced(p) ? '' : h`<button class="btn small" data-invoice="${p.id}" data-row="${c.id}">Zadat fakturu</button>`}${canComplain(c) ? h`<button class="quiet" data-complain="${c.id}" data-purchase="${p.id}">Reklamovat</button>` : ''}<button class="edit" data-open="nakup-${p.id}" aria-label="Upravit objednávku" title="Upravit">${icon('upravit')}</button></span></div>${purchaseForm(c, p)}`)}</div>` : c.items.length ? '' : h`<p class="empty">Zakázka zatím nemá žádný produkt. Přidejte ho a vyberte u něj dodavatele, objednávka se tu objeví sama.</p><button class="btn small primary" data-open="produkt-novy">${icon('plus')}Přidat produkt</button>`}
@@ -1882,7 +1905,7 @@ function pageDetail(c) {
     ${c.description || notes.length ? h`<section class="card brief">${c.description ? h`<p class="text"><b>${c.section === 'servis' ? 'Závada' : 'Požadavek'}</b>${c.description}</p>` : ''}
       ${notes.length ? h`<div class="notes"><b>${notes.length > 1 ? 'Poznámky' : 'Poznámka'}</b><div>${noteList(c)}</div></div>` : ''}</section>` : ''}
     ${c.complaints.length ? h`<section class="card complaints"><div class="cardhead"><h2>Reklamace u dodavatele</h2><button class="btn small" data-complain="${c.id}">${icon('plus')}Další</button></div>${c.complaints.map((x) => complaintRow({ c, x }))}</section>` : ''}
-    ${fold(c, 'produkty', 'Produkty', c.items.length ? `${panes.produkty[1]} ks` : 'zatím žádné', panes.produkty[2], true)}
+    ${goodsCard(c)}
       ${job || c.purchases.length ? fold(c, 'nakup', 'Objednávky', ordersSum(c)[0], panes.nakup[2], false, ordersSum(c)[1]) : ''}
       ${job ? fold(c, 'platby', 'Platby', paymentsSum(c)[0], paymentsCard(c), false, paymentsSum(c)[1]) : ''}
       ${fold(c, 'fotky', 'Fotky', loose || 'zatím žádné', panes.fotky[2])}
@@ -2904,6 +2927,13 @@ document.addEventListener('click', (ev) => {
     planWarn(form, 'time');
     return;
   }
+  const spread = t.closest('.item.can');
+  if (spread && !t.closest('a, summary, label, input, .dots, .spec, button:not([data-spread])')) {
+    const open = spread.classList.toggle('open');
+    folds.set(spread.dataset.key, open);
+    spread.querySelector('[data-spread]').setAttribute('aria-expanded', open);
+    return;
+  }
   const opener = t.closest('[data-open]');
   const planner = t.closest('[data-plan]');
   const mailer = t.closest('[data-mail]');
@@ -3256,6 +3286,8 @@ document.addEventListener('input', (ev) => {
   ev.target.closest('fieldset').querySelectorAll('.sift label').forEach((l) => { const t = CRM.fold(l.textContent); l.hidden = !words.every((w) => t.includes(w)); });
 });
 
+/** Nabídka u produktu dole na obrazovce by jinak zůstala schovaná. */
+document.addEventListener('toggle', (ev) => { if (ev.target.open && ev.target.matches?.('.item .dots')) ev.target.lastElementChild.scrollIntoView({ block: 'nearest' }); }, true);
 document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.fold && ev.target.isConnected) folds.set(ev.target.dataset.fold, ev.target.open); }, true);
 document.addEventListener('toggle', (ev) => { if (ev.target.matches?.('.job') && ev.target.isConnected) openJobs.set(Number(ev.target.dataset.case), ev.target.open); }, true);
 
