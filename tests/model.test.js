@@ -577,9 +577,24 @@ test('reklamace u dodavatele', () => {
   eq([M.complaintState(x), x.how, M.needsPlan(c)], ['uznano', 'kus', false]);
   M.setComplaint(s, c, x.id, 'vyreseno');
   eq([M.complaintState(x), M.needsPlan(c), M.needsExchange(c, x)], ['vyreseno', true, false]);
-  // Kus přišel ještě před montáží, výměna u zákazníka potom není potřeba.
+  // Kus přišel ještě před montáží: výměna čeká na montáž a splní se jejím potvrzením.
+  const at = () => { const p = M.complaintPath(s, c, x); return [p.act, p.who, p.over, p.steps.at(-2)[0], p.steps.at(-2)[2]]; };
+  eq(at(), ['montaz', 'my', false, 'Výměna při montáži', 'next']);
+  c.plannedOn = M.today(2);
+  eq(at().slice(0, 3), ['montaz', 'plan', false]);
+  c.plannedOn = '';
+  x.swap = undefined; // uzavřeno starší verzí: zůstává vyřešené, výměnu jde naplánovat dodatečně
+  eq([at(), M.complaintPath(s, c, x).offer], [['', '', true, 'Výměna u zákazníka', ''], true]);
+  x.swap = true;
+  const extra = M.createExchange(s, c.id, x.id);
+  eq([at()[0], M.complaintPath(s, c, x).v === extra], ['termin', true]);
+  s.cases.pop();
+  x.exchange = -1;
+  eq([M.complaintPath(s, c, x).over, M.complaintPath(s, c, x).steps.length], [true, 4]);
+  x.exchange = 0;
   M.setStep(s, c, 'montaz', M.today());
   eq([M.needsExchange(c, x), M.complaintPath(s, c, x).over], [false, true]);
+  eq(at().slice(3), ['Výměna při montáži', 'on']);
   // Když dorazí až po montáži, plánuje se výměna a reklamace je do ní otevřená.
   M.undoComplaint(s, c, x.id);
   const names = () => M.complaintPath(s, c, x).steps.map((y) => `${y[0]}:${y[2]}`).join(' ');
@@ -639,6 +654,8 @@ test('jedna reklamace od zákazníka přes dodavatele až po výměnu', () => {
   eq(M.complaintPath(s, n, x).late, true);
   M.addTalk(s, n, x, { text: 'Pošlou nový', person: 'pan Vzorek' });
   x.vendorNo = 'RK-77';
+  x.title = 'Reklamace balkon';
+  eq([M.mail(s, n, 'reklamace', null, [x]).body.includes('Reklamace balkon'), M.mail(s, n, 'reklamace', null, [x]).subject.includes('balkon')], [false, false]);
   eq([M.search(s, '', { q: 'RK-77' }).length, x.talks[0].user, n.events[0].text.includes('Pošlou nový')], [1, s.me, true]);
   M.undoClaimStep(s, n, x);
   eq([n.deleted, M.allComplaints(s)], [true, []]);

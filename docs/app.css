@@ -440,3 +440,10 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 @media(max-width:350px){.casehead:has(.claimflow) .crumb{max-width:calc(100% - 128px)}}
 @media(max-width:480px){.axis:has(li:nth-child(5)){flex-wrap:wrap;row-gap:10px}.axis:has(li:nth-child(5)) li{flex:0 0 33.33%}}
 @media(max-width:350px){.casehead:has(.claimflow) .sums b{font-size:13px}.casehead:has(.claimflow) .sums>span{padding-inline:7px}}
+
+/* Vlastní název reklamace */
+.casehead .cname { flex-wrap: wrap; }
+.cname b { color: var(--ink, #0e1114); font-weight: 600; }
+.cp-main > b + small { display: block; }
+.cname .edit { width: 32px; height: 32px; margin: -6px 0; }
+.myclaims .cp-main > b + small { display: none; }
