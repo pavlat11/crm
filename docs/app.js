@@ -323,7 +323,7 @@ function nextBtn(c) {
   const btn = (attrs, name, label) => h`<button class="btn small ${t.who === 'my' ? 'ours' : ''}" ${attrs}>${icon(name)}${label}</button>`;
   const plan = (label, install = '') => btn(h`data-plan="${c.id}" data-install="${install}"`, 'kalendar', label);
   const dialog = (key, label, name = 'check') => btn(h`data-step-row="${c.id}" data-step-key="${key}"`, name, label);
-  const now = (step) => btn(h`data-do="rychle" data-row="${c.id}" data-step="${step}"`, 'check', STEPS[c.section][step]);
+  const now = (step) => btn(h`data-sure="${c.id}" data-step="${step}"`, 'check', STEPS[c.section][step]);
   const todo = {
     'Ozvat se zákazníkovi': () => btn(h`data-call="${c.id}"`, 'telefon', 'Zavolat'),
     'Domluvit zaměření': () => plan('Naplánovat'),
@@ -1637,6 +1637,15 @@ function openConvert(id) {
     <div class="choices">${map(SECTIONS, (k, s) => (k === 'poptavka' ? '' : h`<button data-do="prevest" data-row="${id}" data-target="${k}">${icon(k)}${s.one}</button>`))}</div>${closeBtn}</dialog>`, 'okno');
 }
 const convertedText = (c, what) => h`${what}. Nové číslo je ${CRM.numberOf(c)}.${caseId() === c.id ? '' : h` <a class="link" href="#/z/${c.id}">Otevřít</a>`}`;
+/** Krok z řádku se nejdřív zeptá, aby ho nepotvrdil překlik. */
+function openSure(id, step) {
+  const c = CRM.find(S, id);
+  const name = stepName(c, step);
+  popup(h`<dialog id="okno"><form data-do="rychle" data-row="${id}" data-step="${step}"><h2>Opravdu ${name.toLowerCase()}?</h2>
+    <p><b>${c.customer}</b>, ${[`${SECTIONS[c.section].one.toLowerCase()} ${CRM.numberOf(c)}`, goods(c), c.address].filter(Boolean).join(', ')}</p>
+    ${field('Kdy', 'date', c.plannedOn && c.plannedOn <= today() ? c.plannedOn : today(), 'type="date" required')}
+    <div class="actions"><button class="btn primary" autofocus>Ano, ${name.toLowerCase()}</button><button type="button" class="btn" data-close>Zrušit</button></div></form></dialog>`, 'okno');
+}
 /** Zavolat zákazníkovi a rovnou zapsat, jak to dopadlo. */
 function openCall(id) {
   const c = CRM.find(S, id);
@@ -2062,11 +2071,11 @@ const ACTIONS = {
     return null; // stránka se nepřekresluje, rozepsaný formulář zůstane
   },
   celasirka() { localStorage.setItem(fullKey, split() ? '1' : ''); },
-  /** Potvrzení kroku jedním klepnutím, s datem domluveného termínu. */
-  async rychle(el) {
+  async rychle(el, f) {
     const id = Number(el.dataset.row);
     const { step } = el.dataset;
-    const c = await onCase((s, x) => { CRM.setStep(s, x, step, x.plannedOn && x.plannedOn <= today() ? x.plannedOn : today()); return x; }, [], id);
+    const c = await onCase((s, x) => { CRM.setStep(s, x, step, text(f, 'date') || today()); return x; }, [], id);
+    el.closest('dialog').close();
     return h`${c.customer}: ${stepName(c, step).toLowerCase()}.${undoLink(id, step)}`;
   },
   async osloveno(el) {
@@ -2837,6 +2846,11 @@ document.addEventListener('click', (ev) => {
     openPrint(printer.dataset.print, printer.dataset.kind, printer.dataset.who);
     return;
   }
+  const sure = t.closest('[data-sure]');
+  if (sure) {
+    openSure(Number(sure.dataset.sure), sure.dataset.step);
+    return;
+  }
   for (const [key, open] of [['delivery', openDelivery], ['storno', openStorno], ['part', openPart], ['solve', openSolve], ['call', openCall], ['convert', openConvert], ['payments', openPayments], ['advance', (id) => openPayments(id, 0, true)], ['deposit', openDeposit], ['issue', (id) => openDeposit(id, true)], ['away', () => openAway()]]) {
     const el = t.closest(`[data-${key}]`);
     if (el) {
@@ -2920,6 +2934,15 @@ document.addEventListener('click', (ev) => {
     document.body.append(box);
     box.showModal();
   }
+});
+
+/* Okno otevřené z řádku seznamu vždy řekne, koho se týká. */
+document.addEventListener('click', (ev) => {
+  const row = ev.target.closest('.c8 .btn')?.closest('.tr');
+  const title = row && document.querySelector('dialog[open] h2');
+  if (!title) return;
+  const c = CRM.find(S, Number(row.querySelector('.open').getAttribute('href').split('/').pop()));
+  if (!title.closest('dialog').textContent.includes(c.customer)) title.insertAdjacentHTML('afterend', h`<p><b>${c.customer}</b>, ${[`${SECTIONS[c.section].one.toLowerCase()} ${CRM.numberOf(c)}`, goods(c)].filter(Boolean).join(', ')}</p>`.s);
 });
 
 document.addEventListener('submit', async (ev) => {
