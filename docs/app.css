@@ -460,3 +460,8 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .mailmore { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .mailmore .link { min-height: 32px; }
 .complaint .cp-acts { flex: 1 1 100%; }
+
+/* Otázka na montáž u zákazníka */
+.verdict:has([name=how][value=dobropis]:checked) .askvisit, .newclaim:has([name=source][value=zakaznik]:checked) .askown { display: none; }
+.askvisit .hint { margin-top: 6px; }
+.newclaim:has([name=route][value=sami]:checked):not(:has([name=source][value=zakaznik]:checked)) .askown { display: block; }
