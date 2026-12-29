@@ -751,6 +751,16 @@
   }
   const allComplaints = (s) => s.cases.filter((c) => !c.deleted).flatMap((c) => c.complaints.map((x) => ({ c, x })));
 
+  /** Záznamy, kde se řeší reklamace: u dodavatele, od zákazníka (servis) i zakázka, ke které ten servis patří. */
+  function claimed(s) {
+    const ids = new Set();
+    for (const c of s.cases) {
+      if (c.deleted) continue;
+      if (c.complaints.some((x) => !complaintPath(s, c, x).over)) ids.add(c.id);
+      if (c.claim && !c.cancelled && !claimPath(s, c).over) { ids.add(c.id); if (c.origin) ids.add(c.origin); }
+    }
+    return ids;
+  }
   /** U zrušené zakázky: komu je potřeba zrušit i objednávku. */
   const toStorno = (c) => (c.cancelled ? c.purchases.filter((p) => p.orderedOn && !p.arrivedOn && !p.stornoOn) : []);
   function setStorno(s, c, id, date) {
@@ -1274,6 +1284,7 @@
   /** Hledání bez zvoleného stavu prochází všechno, i dokončené. */
   function search(s, section, f = {}) {
     const words = wordsOf(f.q);
+    const withClaim = f.rek && claimed(s);
     const exact = (c) => (words.length === 1 && fold(numberOf(c)) === words[0] ? 1 : 0);
     const defs = { ...filters(section), ...CLOSED };
     const test = defs[f.stav]?.[1] ?? (words.length && !section ? () => true : defs.aktivni[1]);
@@ -1283,6 +1294,7 @@
       if (section && c.section !== section && !(section === 'poptavka' && f.stav === 'prevedene')) return false;
       if (f.kat && !inCategory(c) && !c.items.some(inCategory)) return false;
       if (f.kdo && !c.users.includes(Number(f.kdo)) && !c.extra.some((e) => !e.done && e.users.includes(Number(f.kdo)))) return false;
+      if (withClaim && !withClaim.has(c.id)) return false;
       if (f.platba && c.pay !== f.platba) return false;
       if (TURNS[f.na] && turn(c).who !== f.na) return false;
       if (f.dod && !c.purchases.some((p) => p.supplier === Number(f.dod))) return false;
@@ -1518,7 +1530,7 @@
   }
 
   const api = {
-    FORMS, TURNS, turn, lacks, goodsComing, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
+    FORMS, TURNS, turn, lacks, goodsComing, comesBack, parseFields, missing, ensurePurchase, setSupplier, itemsOf, unsentWith, complaintPath, claimPath, paid, rest, partPaid, syncPaid, depositState, depositAmount, depositText, depositDue, waitsDeposit, depositPaidOn, setDeposit, setPayment, dropPayment, pending, toOrder, invoiceMany, setInvoices, setOrdered, invoiced, partial, needsPlan, onWay, goodsReady, setArrived, SERVICE, serviceState, waitsPart, needPart, dropPart, toInvoice, REMEDY, COMPLAINT, complaintState, blocks, sourceOf, complain, setComplaint, undoComplaint, needsExchange, createExchange, allComplaints, claimed, audit, history, logShared, toStorno, setStorno, setCancelled, visits, allVisits, overdue, planVisit, workday, unfinished, undoUnfinished, awayOn, awayCrew, createClaim, offerStats, PAYS, AWAY, LOST, town, place, nearby,
     WATCH, MAILS, MAIL_FIELDS, KINDS, DONE_STEP, upgrade, addDays, addMonths, monday, kindOf, planDone, plan, move, clashes, serviceDue, createService,
     invoiceDue, watch, customers, goods, mailText, mail, SECTIONS, CATEGORIES, SUBTYPES, STEPS, UserError, today, d, kc, fold, emptyState, newId, formatNumber, numberOf, nextSeq,
     find, log, saveCase, convert, setStep, setFree, stage, nextStep, syncPurchases, status, CLOSED, closedOn, filters, search, texts, wordsOf, addSamples,
