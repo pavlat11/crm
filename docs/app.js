@@ -123,6 +123,11 @@ PATHS.historie = '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>
 PATHS.menu = '<path d="M4 5h16v14H4zM9 5v14M16 9.500 13.500 12l2.500 2.500"/>';
 PATHS.filtr = '<path d="M4 7h16M7 12h10M10 17h4"/>';
 PATHS.metr = '<path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/>';
+PATHS.vozik = '<path d="M3 4h2l2.500 11h10L20 7H6"/><circle cx="9" cy="19" r="1.500"/><circle cx="16" cy="19" r="1.500"/>';
+PATHS.balik = '<path d="m12 3 8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>';
+PATHS.odeslat = '<path d="M6 3h9l4 4v14H6zM12 18v-7M9 13.500l3-3 3 3"/>';
+PATHS.penezenka = '<path d="M3 7h15v12H3zM3 7l11-3v3M14 13h4"/>';
+PATHS.vlajka = '<path d="M5 21V4h13l-3 4.500 3 4.500H5"/>';
 PATHS.zakaz = '<circle cx="12" cy="12" r="8.500"/><path d="m6 6 12 12"/>';
 PATHS.kos = '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>';
 PATHS.penize = '<path d="M3 6h18v12H3zM7 12h.01M17 12h.01"/><circle cx="12" cy="12" r="2.500"/>';
@@ -1557,7 +1562,11 @@ const mm = (n) => (n ? `${String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0')} mm` :
 
 const EVERY = { 6: 'Každých 6 měsíců', 12: 'Jednou za rok', 24: 'Jednou za 2 roky', 36: 'Jednou za 3 roky' };
 /** Kratší názvy kroků do ukazatele postupu. */
-const SHORT = { kontakt: 'Kontaktován', nabidka: 'Nabídka', fap: 'Faktura dodavatele', dorazilo: 'Zboží', fav: 'Vyfakturováno', zaplaceno: 'Zaplaceno' };
+/** Krok na ose: krátký název, ať jsou všechny v jedné řadě, a ikona. */
+const SHORT = { kontakt: 'Kontaktován', nabidka: 'Nabídka', fap: 'Faktura dod.', dorazilo: 'Zboží', termin: 'Termín', montaz: 'Montáž', fav: 'Vyfakturovat', zaplaceno: 'Zaplaceno' };
+const STEP_ICON = { kontakt: 'telefon', zamereno: 'metr', nabidka: 'mail', zaloha: 'penize', objednano: 'vozik', fap: 'faktura', dorazilo: 'balik', termin: 'kalendar', montaz: 'servis', fav: 'odeslat', zaplaceno: 'penezenka', hotovo: 'vlajka', novy: 'zakazka', plan: 'kalendar', dil: 'balik' };
+/** tone: on = hotovo, now = právě na řadě, part = zčásti hotovo, '' = teprve bude. */
+const axisStep = (key, tone, label, small, attrs, title = label) => h`<li class="${tone}" ${tone === 'now' ? raw('aria-current="step"') : ''}><button ${attrs} title="${title}"><i>${icon(STEP_ICON[key])}</i><b>${label}</b><small>${small}</small></button></li>`;
 /** Termín montáže má vlastní okno s montéry a zakázkami poblíž. */
 const stepOpener = (c, k) => (k === 'termin' ? h`data-plan="${c.id}" data-install="1"` : k === 'objednano' ? h`data-orders="${c.id}"` : k === 'dorazilo' ? h`data-delivery="${c.id}"` : k === 'zaplaceno' ? h`data-payments="${c.id}"` : k === 'fap' && c.purchases.length ? h`data-arrivals="${c.id}"` : h`data-open="krok-${k}"`);
 const invoiceDay = (c, p) => h`<button class="link" data-arrivals="${c.id}" title="Změnit nebo zrušit">${d(p.invoiceOn)}</button>`;
@@ -1726,7 +1735,9 @@ function depositStep(c) {
   const state = CRM.depositState(c);
   if (!state) return '';
   const done = state === 'zaplacena';
-  return h`<li class="${done ? 'on' : 'part'} ${CRM.turn(c).step === 'zaloha' ? 'now' : ''}"><button ${done ? h`data-deposit="${c.id}"` : state === 'nova' ? h`data-issue="${c.id}"` : h`data-advance="${c.id}"`} ${c.cancelled ? 'disabled' : ''} title="Záloha ${CRM.depositText(c)}"><b>${done ? icon('check') : ''}Záloha</b><small>${done ? d(CRM.depositPaidOn(c)) : state === 'nova' ? 'Vystavit' : c.deposit.dueOn ? `Do ${Number(c.deposit.dueOn.slice(8))}. ${Number(c.deposit.dueOn.slice(5, 7))}.` : 'Čeká'}</small></button></li>`;
+  const day = c.deposit.dueOn;
+  return axisStep('zaloha', done ? 'on' : CRM.turn(c).step === 'zaloha' ? 'now' : '', 'Záloha', done ? d(CRM.depositPaidOn(c)) : state === 'nova' ? 'Vystavit' : day ? `Do ${Number(day.slice(8))}. ${Number(day.slice(5, 7))}.` : 'Čeká',
+    h`${done ? h`data-deposit="${c.id}"` : state === 'nova' ? h`data-issue="${c.id}"` : h`data-advance="${c.id}"`} ${c.cancelled ? 'disabled' : ''}`, `Záloha ${CRM.depositText(c)}`);
 }
 
 /** Ukazatel servisu. Díl se ukáže, jen když se na něj čeká. */
@@ -1734,10 +1745,10 @@ function serviceFlow(c) {
   const now = CRM.serviceState(c);
   const waits = CRM.waitsPart(c);
   const { step } = CRM.turn(c);
-  const cell = (k, tone, small, attrs) => h`<li class="${tone} ${k === step ? 'now' : ''}"><button ${attrs || raw('disabled')} ${c.cancelled ? 'disabled' : ''}><b>${tone === 'on' ? icon('check') : ''}${CRM.SERVICE[k]}</b><small>${small}</small></button></li>`;
+  const cell = (k, tone, small, attrs) => axisStep(k === 'vyreseno' ? 'hotovo' : k, tone !== 'on' && (k === step || tone === 'next') ? 'now' : tone, CRM.SERVICE[k], small, h`${attrs || raw('disabled')} ${c.cancelled ? 'disabled' : ''}`);
   return h`${cell('novy', now === 'novy' ? 'next' : 'on', d(c.receivedOn))}
-    ${cell('plan', now === 'plan' ? 'next' : now === 'znovu' ? 'part' : now === 'vyreseno' && (c.plannedOn || c.extra.length) ? 'on' : '', c.plannedOn ? d(c.plannedOn) : now === 'znovu' ? 'Domluvit nový termín' : now === 'novy' ? 'Vybrat termín' : '', now === 'vyreseno' ? '' : h`data-plan="${c.id}"`)}
-    ${waits ? cell('dil', 'part', CRM.toOrder(c) ? 'Ještě neobjednáno' : c.complaints.some(CRM.blocks) ? 'Reklamace' : 'Objednáno', CRM.toOrder(c) ? h`data-orders="${c.id}"` : h`data-delivery="${c.id}"`) : ''}
+    ${cell('plan', now === 'plan' ? 'next' : now === 'znovu' ? 'part' : now === 'vyreseno' && (c.plannedOn || c.extra.length) ? 'on' : '', c.plannedOn ? d(c.plannedOn) : now === 'znovu' ? 'Nový termín' : now === 'novy' ? 'Vybrat termín' : '', now === 'vyreseno' ? '' : h`data-plan="${c.id}"`)}
+    ${waits ? cell('dil', 'part', CRM.toOrder(c) ? 'Neobjednáno' : c.complaints.some(CRM.blocks) ? 'Reklamace' : 'Objednáno', CRM.toOrder(c) ? h`data-orders="${c.id}"` : h`data-delivery="${c.id}"`) : ''}
     ${cell('vyreseno', now === 'vyreseno' ? 'on' : '', now === 'vyreseno' ? d(c.steps.montaz) : '', h`data-solve="${c.id}"`)}`;
 }
 
@@ -1805,13 +1816,15 @@ function pageDetail(c) {
   const turn = CRM.turn(c);
   const current = turn.step || next; // políčko, na které míří rozbalený krok
   const stepCell = (k) => {
-    if (k === 'termin' && CRM.comesBack(c) && !c.cancelled) return h`<li class="part now"><button ${stepOpener(c, k)} title="Nedokončeno, domluvit nový termín"><b>${SHORT[k] ?? steps[k]}</b><small>Domluvit nový</small></button></li>`;
+    const open = h`${stepOpener(c, k)} ${c.cancelled ? 'disabled' : ''}`;
+    if (k === 'termin' && CRM.comesBack(c) && !c.cancelled) return axisStep(k, 'now', SHORT[k], 'Nový termín', open, 'Nedokončeno, domluvit nový termín');
     const some = CRM.partial(c, k);
     const on = c.steps[k] && !some;
-    return h`<li class="${some ? 'part' : on ? 'on' : k === current ? 'next' : ''} ${k === turn.step ? 'now' : ''}"><button ${stepOpener(c, k)} ${c.cancelled ? 'disabled' : ''} title="${some ? `${steps[k]}: ${some}` : steps[k]}"><b>${on ? icon('check') : ''}${SHORT[k] ?? steps[k]}</b><small>${some ? `Zatím ${some}` : on ? d(c.steps[k]) : k === current ? 'Teď' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : ''}</small></button></li>`;
+    const share = some && k === 'zaplaceno' && c.price ? `${Math.floor((CRM.paid(c) / c.price) * 100)} %` : some;
+    return axisStep(k, on ? 'on' : k === current ? 'now' : some ? 'part' : '', k === 'fav' && on ? 'Vyfakturováno' : SHORT[k] ?? steps[k], some ? share : on ? d(c.steps[k]) : k === current ? 'Teď' : c.free && ['fav', 'zaplaceno'].includes(k) ? 'Neplatí se' : '', open, some ? `${steps[k]}: zatím ${some}` : steps[k]);
   };
   // Vyřízeno se neodškrtává, potvrdí se samo po montáži a zaplacení.
-  const closing = job && !repair ? h`<li class="${c.steps.dokonceno ? 'on' : ''}"><button data-do="vyrizeno" data-row="${c.id}" ${c.cancelled ? 'disabled' : ''} title="Potvrdí se samo po montáži a zaplacení"><b>${c.steps.dokonceno ? icon('check') : ''}Vyřízeno</b><small>${c.steps.dokonceno ? d(c.steps.dokonceno) : c.cancelled ? '' : `Chybí ${CRM.lacks(c)}`}</small></button></li>` : '';
+  const closing = job && !repair ? axisStep('hotovo', c.steps.dokonceno ? 'on' : '', 'Vyřízeno', d(c.steps.dokonceno), h`data-do="vyrizeno" data-row="${c.id}" ${c.cancelled ? 'disabled' : ''}`, c.steps.dokonceno || c.cancelled ? 'Vyřízeno' : `Potvrdí se samo. Chybí ${CRM.lacks(c)}`) : '';
   const regular = h`<section class="card"><h2>Pravidelný servis</h2>${follow ? h`<p>Pokračuje v servisu <a href="#/z/${follow.id}">${CRM.numberOf(follow)}</a>.</p>` : h`<p class="${c.serviceEvery ? '' : 'none'}">${c.serviceEvery ? `${EVERY[c.serviceEvery]}, ${due ? `příště ${d(due)}` : 'počítá se od montáže'}` : 'Nehlídá se'}</p>
       <div class="cardacts"><button class="btn small" data-open="interval">${c.serviceEvery ? 'Změnit' : 'Nastavit'}</button>${due ? h`<button class="btn small" data-do="novyservis" data-row="${c.id}">Založit servis</button>` : ''}</div>`}</section>`;
   // Nahoře je jediné hlavní tlačítko, zbylé jsou v okně Možnosti.
@@ -1849,7 +1862,7 @@ function pageDetail(c) {
       <h1>${c.customer}</h1><p class="meta">${turnTag(turn.who)}${pill(c)}<span>${icon(c.category)}${catLabel(c)}</span>${c.claim ? h`<span class="pill part">Reklamace</span>` : ''}${needsDeposit(c)}</p></div>${moneyHead(c)}
     <div class="actions">${turn.who ? '' : mainBtn}<button class="btn" data-open="dalsi">Možnosti</button></div></div>
     ${repair ? h`<ol class="flow few">${serviceFlow(c)}</ol>`
-    : h`<ol class="flow ${job ? `many ${CRM.depositState(c) ? 'ten' : ''}` : 'few'}">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}${closing}</ol>`}${turn.who ? h`<section class="nowbox" aria-label="Aktuální krok"><div>${nowText(c, turn)}</div><div class="actions">${mainBtn}${actions.slice(1, inPanel)}</div></section>` : ''}</header>
+    : h`<ol class="flow ${job ? 'many' : 'few'}">${Object.keys(steps).map((k) => h`${k === 'objednano' ? depositStep(c) : ''}${stepCell(k)}`)}${closing}</ol>`}${turn.who ? h`<section class="nowbox" aria-label="Aktuální krok"><div>${nowText(c, turn)}</div><div class="actions">${mainBtn}${actions.slice(1, inPanel)}</div></section>` : ''}</header>
   ${repair ? '' : map(steps, (k, l) => (['termin', 'objednano', 'dorazilo', 'zaplaceno'].includes(k) ? '' : stepDialog(c, k, l)))}
   <div class="detail"><aside>
     <section class="card"><h2>Zákazník</h2><dl class="info">
