@@ -223,9 +223,7 @@ body{padding:0 0 calc(70px + env(safe-area-inset-bottom))}
 @media(max-width:760px){.hrow{grid-template-columns:48px minmax(0,1fr)}.hrow .hcase,.hrow>div{grid-column:2}.range{flex:1 1 45%}.range input{flex:1;min-width:0}}
 .claims{border:0;padding:0;margin:0 0 12px;display:block}.claims legend{font-weight:650;margin-bottom:2px}.claims .claim{border-top:1px solid var(--line);padding:4px 0}.claim .check{display:flex;gap:10px;align-items:center;min-height:42px;cursor:pointer}.claim .check input{width:18px;height:18px;flex:none;margin:0}.claimbody{display:none;padding:0 0 10px 28px}.claim:has([data-claim]:checked) .claimbody{display:grid;gap:10px}
 .cp-job{font-size:14px;margin-left:4px}.cp-path{flex:2 1 400px;min-width:0}.complaint .cp-acts{flex:0 1 250px;align-self:center}.cp-wait{margin:0 0 8px;font-size:14px;color:var(--soft)}.cp-wait b{color:var(--info)}.cp-wait.late b{color:var(--warn)}.claimlist{padding-top:4px;padding-bottom:4px}
-.axis{list-style:none;display:flex;margin:0;padding:0}.axis li{flex:1 1 0;min-width:0;position:relative;font-size:13px;line-height:1.3;padding-right:6px;color:var(--soft)}.axis b,.axis small{display:block}.axis b{font-weight:600}.axis small{font-size:12.5px}.axis i{position:relative;z-index:1;display:grid;place-items:center;width:20px;height:20px;margin-bottom:5px;border:2px solid var(--edge);border-radius:50%;background:#fff}.axis .i{width:12px;height:12px;stroke-width:3.4;color:#fff}
-.axis li:not(:last-child)::after{content:"";position:absolute;left:20px;right:0;top:9px;height:2px;background:var(--edge)}.axis .on b,.axis .next b,.axis .bad b{color:var(--ink)}.axis .on i{background:var(--done);border-color:var(--done)}.axis li.on:not(:last-child)::after{background:var(--done)}.axis .bad i{background:var(--bad);border-color:var(--bad)}.axis .bad b{color:var(--bad)}.axis .next i{border-color:var(--info);box-shadow:0 0 0 3px var(--infobg);background:radial-gradient(var(--info) 0 4px,#fff 5px)}
-@media(max-width:760px){.complaint{flex-direction:column}.complaint>*{flex:none!important;width:100%;align-self:stretch!important}.axis li{font-size:12.5px}}
+@media(max-width:760px){.complaint{flex-direction:column}.complaint>*{flex:none!important;width:100%;align-self:stretch!important}}
 .complaints .cp-acts{flex:1 0 100%}.cp-acts .link{margin:0 6px;padding:6px 0}
 .money .full dd{color:var(--ok)}.money .due dd{color:var(--warn)}.paysum{display:flex;gap:6px;flex-wrap:wrap}.paysum b{margin-right:12px}.payments .okbox{margin:10px 0 0}.payments>p{margin:8px 0 0}
 /* Den po hodinách */
@@ -438,7 +436,6 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 @container(max-width:700px){.claims .c6,.claims .c6 .wh{white-space:normal!important}}
 @container(max-width:300px){.flow.claimflow:has(li:nth-child(5)){grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}.flow.claimflow:has(li:nth-child(5)) li:nth-child(4)::before{display:none}}
 @media(max-width:350px){.casehead:has(.claimflow) .crumb{max-width:calc(100% - 128px)}}
-@media(max-width:480px){.axis:has(li:nth-child(5)){flex-wrap:wrap;row-gap:10px}.axis:has(li:nth-child(5)) li{flex:0 0 33.33%}}
 @media(max-width:350px){.casehead:has(.claimflow) .sums b{font-size:13px}.casehead:has(.claimflow) .sums>span{padding-inline:7px}}
 
 /* Vlastní název reklamace */
@@ -447,3 +444,19 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .cp-main > b + small { display: block; }
 .cname .edit { width: 32px; height: 32px; margin: -6px 0; }
 .myclaims .cp-main > b + small { display: none; }
+.cp-path { flex: 1 1 100%; container-type: inline-size; }
+.cp-path .flow { margin-top: 12px; }
+.cp-path .flow li::before { background: var(--line); }
+.cp-path .flow .on::before, .cp-path .flow .on + li::before { background: var(--ok); }
+.hot .flow i { box-shadow: 0 0 0 4px #fcf7fd; }
+.hot .flow .now i { box-shadow: 0 0 0 4px #fcf7fd, 0 0 0 7px #e2001a33; }
+.hot .flow { --line: #e4dbe7; }
+.hot .flow li { --c: #e9e1ec; }
+.hot .flow .on { --c: var(--ok); }
+.hot .flow .now { --c: var(--accent); }
+.hot .flow .refused { --c: var(--bad); }
+
+/* Okno s e-mailem: méně časté možnosti pod hlavními tlačítky */
+.mailmore { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.mailmore .link { min-height: 32px; }
+.complaint .cp-acts { flex: 1 1 100%; }
