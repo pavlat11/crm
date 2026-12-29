@@ -1420,12 +1420,13 @@ function pageList(section, f, closed = false) {
 
 /* Záznam vedle seznamu. Adresa patří záznamu, seznam si pamatuje beside i s filtrem a stránkou. */
 const LISTS = /^#\/(poptavky|zakazky|hormann|servis|vse|vyrizene)(\?|$)/;
-const fullKey = 'crm-cela-sirka';
-const wide = matchMedia('(min-width:1180px)');
+let fullWidth = false; // záznam přes celou šířku, platí jen do návratu na seznam
 let beside = '';
 let besideAt = 0; // pořadí naposledy otevřeného záznamu, kdyby po vyřízení z výběru zmizel
 let besidePage = false; // stránku seznamu si člověk vybral sám
-const split = () => wide.matches && localStorage.getItem(fullKey) !== '1';
+/** Vejde se vedle menu seznam i záznam? Se skrytým menu stačí menší okno. */
+const fits = () => innerWidth > 820 && innerWidth - (localStorage.getItem(menuKey) === '1' ? 64 : 212) >= 860;
+const split = () => fits() && !fullWidth;
 /** Přejde na seznam. Když je vedle otevřený záznam, změní se jen seznam. */
 function goList(hash) {
   if (!app.querySelector('.panes')) return go(hash);
@@ -1455,7 +1456,7 @@ function withList(c, [nav, content]) {
   const both = split();
   const tools = h`<div class="ptool">${both ? '' : h`<a class="back" href="${beside}"><span class="rb" aria-hidden="true">‹</span>Zpět na seznam</a>`}
     <span class="steps">${step((at >= 0 ? at : besideAt) - 1, '↑', 'Předchozí záznam')}${step(at >= 0 ? at + 1 : besideAt, '↓', 'Další záznam')}<span class="at">${at >= 0 ? `${at + 1} z ${list.length}` : ''}</span></span>
-    <button class="btn small wideonly" data-do="celasirka">${both ? 'Přes celou šířku' : 'Zobrazit seznam vedle'}</button>${both ? h`<a class="rb" href="${beside}" title="Zavřít záznam" aria-label="Zavřít záznam">×</a>` : ''}</div>`;
+    ${fits() ? h`<button class="btn small wideonly" data-do="celasirka">${both ? 'Přes celou šířku' : 'Zobrazit seznam vedle'}</button>` : ''}${both ? h`<a class="rb" href="${beside}" title="Zavřít záznam" aria-label="Zavřít záznam">×</a>` : ''}</div>`;
   if (!both) return [nav, h`${tools}${content}`];
   const x = listParts(section, f, closed, c.id);
   return [closed ? 'vyrizene' : path === 'vse' ? nav : section, h`<div data-list>${x.top}</div><div class="panes"><div class="pl" data-list>${x.shown.length ? jobList(x.shown, null, CRM.wordsOf(f.q), closed, c.id) : x.empty}${x.pager}</div><div class="pr">${tools}${content}</div></div>`, section || closed ? '' : f.q];
@@ -1927,6 +1928,7 @@ function render() {
   if (LISTS.test(location.hash)) beside = location.hash;
   else if (!/^#\/z\//.test(location.hash)) beside = '';
   if (!same) besidePage = false;
+  if (!/^#\/z\//.test(location.hash)) fullWidth = false;
   shownHash = location.hash;
   lastLists.set(location.hash.slice(2).split('?')[0], location.hash);
   const [nav, content, q] = route();
@@ -1963,7 +1965,11 @@ function pointNow() {
 }
 document.addEventListener('scroll', (ev) => { if (ev.target.matches?.('.flow')) pointNow(); }, true);
 addEventListener('resize', pointNow);
-wide.addEventListener('change', () => { if (S && /^#\/z\/\d+$/.test(location.hash) && !document.querySelector('dialog[open]')) render(); });
+/** Po změně šířky okna nebo menu přidá či schová seznam vedle záznamu. Rozdělané okno nechá být. */
+function refit() {
+  if (S && !isInstaller() && /^#\/z\/\d+$/.test(location.hash) && split() !== Boolean(app.querySelector('.panes')) && !document.querySelector('dialog[open]')) render();
+}
+addEventListener('resize', refit);
 function go(hash) {
   if (location.hash === hash) onNavigate();
   else location.hash = hash; // překreslí hashchange
@@ -2067,10 +2073,11 @@ const ACTIONS = {
   menu() {
     localStorage.setItem(menuKey, document.body.classList.contains('slim') ? '' : '1');
     applyMenu();
+    refit();
     pointNow();
     return null; // stránka se nepřekresluje, rozepsaný formulář zůstane
   },
-  celasirka() { localStorage.setItem(fullKey, split() ? '1' : ''); },
+  celasirka() { fullWidth = split(); },
   async rychle(el, f) {
     const id = Number(el.dataset.row);
     const { step } = el.dataset;
