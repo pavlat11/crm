@@ -120,6 +120,7 @@ PATHS.vyrizene = '<path d="M3 4h18v5H3zM5 9v11h14V9M9 14.500l2 2 4-4"/>';
 PATHS.faktura = '<path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3"/>';
 PATHS.reklamace = '<path d="M4 9h12a4 4 0 0 1 0 8h-5M8 5 4 9l4 4"/>';
 PATHS.historie = '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>';
+PATHS.menu = '<path d="M4 5h16v14H4zM9 5v14M16 9.500 13.500 12l2.500 2.500"/>';
 PATHS.filtr = '<path d="M4 7h16M7 12h10M10 17h4"/>';
 PATHS.metr = '<path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/>';
 PATHS.navigace = '<path d="m4 11 16-7-7 16-2-7z"/>';
@@ -207,6 +208,20 @@ function supplierField(sel, { required = false, empty = 'Zatím nevím', name = 
 
 const isInstaller = () => Boolean(S.users.find((u) => u.id === S.me)?.installer);
 
+/* Levé menu jde na počítači zúžit na ikony, prohlížeč si to pamatuje. */
+const menuKey = 'crm-uzke-menu';
+const menuBtn = h`<button class="fold-menu" data-do="menu">${icon('menu')}<span>Skrýt menu</span></button>`;
+function applyMenu() {
+  const small = localStorage.getItem(menuKey) === '1';
+  document.body.classList.toggle('slim', small);
+  // Bez popisků napoví název po najetí myší.
+  app.querySelectorAll('.side a, .fold-menu').forEach((x) => {
+    const label = [...x.childNodes].filter((n) => !n.matches?.('.count, .short, svg')).map((n) => n.textContent).join('').trim();
+    if (x.matches('.fold-menu')) { x.title = small ? 'Zobrazit menu' : 'Skrýt menu'; x.setAttribute('aria-expanded', !small); x.querySelector('span').textContent = x.title; } else if (small && label) x.title = label;
+    else if (!x.matches('.gear')) x.removeAttribute('title');
+  });
+}
+
 /** Montér má v menu jen svůj den a kalendář. Dole se přepíná, kdo u zařízení je. */
 function installerLayout(nav, content, q) {
   const cur = (k) => (nav === k ? raw('aria-current="page"') : '');
@@ -216,7 +231,7 @@ function installerLayout(nav, content, q) {
   return h`<header class="side">
     <a class="brand" href="#/"><img src="logo.png" width="176" height="40" alt="Firma Janů, přehled CRM"></a>
     <nav><a href="#/" ${cur('prehled')}>${icon('prehled')}Můj den</a><a href="#/kalendar" ${cur('kalendar')}>${icon('kalendar')}Kalendář</a></nav>
-    <a class="gear" href="#" data-open="kdo" title="Změnit, kdo s CRM pracuje">${icon('zakaznici')}<span>${S.users.find((u) => u.id === S.me).name}</span></a></header>
+    <a class="gear" href="#" data-open="kdo" title="Změnit, kdo s CRM pracuje">${icon('zakaznici')}<span>${S.users.find((u) => u.id === S.me).name}</span></a>${menuBtn}</header>
   <div class="top"><form class="search" data-do="hledat" role="search">${icon('hledat')}<input type="search" name="q" value="${q}" placeholder="Hledat zakázku, jméno, adresu…" aria-label="Hledat ve všech záznamech"></form></div>
   <dialog id="kdo"><h2>Kdo teď s CRM pracuje?</h2><div class="choices">${[...office, ...active.filter((u) => u.installer)].map(pick)}</div>
     <p class="hint">Montér vidí jen svůj den a kalendář, ostatní celé CRM.${office.length ? '' : h` Nikdo z kanceláře tu zatím není, přidáte ho v <a href="#/nastaveni" data-close>Nastavení</a>.`}</p>${closeBtn}</dialog>
@@ -237,7 +252,7 @@ function layout(nav, content, q = '') {
       <a href="#/zakaznici" ${cur('zakaznici')}>${icon('zakaznici')}Zákazníci</a>
       <a href="#/vyrizene" ${cur('vyrizene')}>${icon('vyrizene')}Vyřízené</a>
       <a href="#/historie" ${cur('historie')}>${icon('historie')}Historie</a>
-      <a href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}Nastavení</a></div></header>
+      <a href="#/nastaveni" ${cur('nastaveni')}>${icon('vic')}Nastavení</a></div>${menuBtn}</header>
   <div class="top"><form class="search" data-do="hledat" role="search">${icon('hledat')}<input type="search" name="q" value="${q}" placeholder="Hledat ve všem: jméno, poznámka, produkt, faktura…" aria-label="Hledat ve všech záznamech"></form>
     ${direct ? h`<a class="btn primary" href="#/nova/${nav}" aria-label="${SECTIONS[nav].add}">${icon('plus')}<span>${SECTIONS[nav].add}</span></a>`
     : h`<button class="btn primary" data-open="novy" aria-label="Nový záznam">${icon('plus')}<span>Nový záznam</span></button>`}</div>
@@ -1907,6 +1922,7 @@ function render() {
   lastLists.set(location.hash.slice(2).split('?')[0], location.hash);
   const [nav, content, q] = route();
   app.innerHTML = layout(nav, content, q);
+  applyMenu();
   document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Firma Janů CRM`;
   app.querySelectorAll('[data-src]').forEach(async (img) => { img.src = await photoUrl(img.dataset.src); });
   app.querySelectorAll(SIDEWAYS).forEach((x, i) => { if (side[i]) x.scrollLeft = side[i]; });
@@ -2038,6 +2054,12 @@ const ACTIONS = {
     if (!app.querySelector('.panes')) return undefined;
     go(beside); // nástěnka potřebuje celou šířku
     return null;
+  },
+  menu() {
+    localStorage.setItem(menuKey, document.body.classList.contains('slim') ? '' : '1');
+    applyMenu();
+    pointNow();
+    return null; // stránka se nepřekresluje, rozepsaný formulář zůstane
   },
   celasirka() { localStorage.setItem(fullKey, split() ? '1' : ''); },
   /** Potvrzení kroku jedním klepnutím, s datem domluveného termínu. */
