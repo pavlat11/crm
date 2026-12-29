@@ -305,7 +305,7 @@ function table(cases, head, words = [], closed = false) {
 /** Další krok jako tlačítko v řádku seznamu. U domluveného termínu až v ten den. */
 function nextBtn(c) {
   const t = CRM.turn(c);
-  const btn = (attrs, name, label) => h`<button class="btn small ${t.who === 'my' ? 'dark' : ''}" ${attrs}>${icon(name)}${label}</button>`;
+  const btn = (attrs, name, label) => h`<button class="btn small ${t.who === 'my' ? 'ours' : ''}" ${attrs}>${icon(name)}${label}</button>`;
   const plan = (label, install = '') => btn(h`data-plan="${c.id}" data-install="${install}"`, 'kalendar', label);
   const dialog = (key, label, name = 'check') => btn(h`data-step-row="${c.id}" data-step-key="${key}"`, name, label);
   const now = (step) => btn(h`data-do="rychle" data-row="${c.id}" data-step="${step}"`, 'check', STEPS[c.section][step]);
