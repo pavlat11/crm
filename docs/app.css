@@ -132,12 +132,6 @@ dialog::backdrop{background:#0e1114b0}dialog h2{font-size:20px;margin-bottom:4px
 .choices{display:grid;gap:8px}.choices a,.choices button{display:flex;align-items:center;gap:14px;padding:15px 16px;border:1px solid var(--edge);border-radius:var(--r);background:#fff;font:inherit;font-weight:650;color:var(--ink);text-decoration:none;cursor:pointer}.choices .i{color:var(--accent);width:24px;height:24px}.choices a:hover,.choices button:hover{background:var(--bg);border-color:var(--ink)}
 .stack{display:grid;gap:12px}
 #prohlizec{width:auto;max-width:96vw;padding:0;background:#000}#prohlizec img{display:block;max-width:96vw;max-height:92dvh}
-
-.products legend{font-weight:700;margin-bottom:8px}.products legend small{font-weight:400;margin-left:6px}.products>.btn{margin-top:10px}
-.prows{display:grid;gap:10px}.prow{padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);display:grid;gap:10px}
-.prow-main,.prow-more{display:grid;gap:10px;align-items:end;grid-template-columns:minmax(0,1.6fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.6fr)}
-.prow-more{grid-template-columns:repeat(3,minmax(0,1fr)) auto}.prow .f>span{font-size:13px}.prow input[type=file]{padding:7px 8px;font-size:14px}
-
 /* Nezapomeňte */
 .watch{background:#fff;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r);margin-bottom:22px;overflow:hidden}.watch h2{display:flex;align-items:center;gap:8px;padding:12px 16px;font-size:15px}.watch h2 .i{color:var(--accent)}
 .wrow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 340px;gap:14px;align-items:center;padding:6px 10px 6px 16px;border-top:1px solid var(--line);font-size:14.5px}.wrow>a{text-decoration:none;min-width:0}.wrow b{font-weight:650}.wrow a small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -218,7 +212,7 @@ body{padding:0 0 calc(70px + env(safe-area-inset-bottom))}
 .mob{display:flex!important}.desk{display:none!important}.cal,.drag{display:none}.callist{display:block}.cal.two,.cal.days,.calaxis{display:none}.callist h2{font-size:15px;margin:14px 0 6px}.callist h2.now{color:var(--accent)}.calrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:7px}.calrow>span{display:flex;gap:3px}.calrow .ev{padding:10px 12px;font-size:15px}
 .wrow{grid-template-columns:minmax(0,1fr);gap:3px;padding:10px 14px}.wacts{justify-content:flex-start;margin-left:-8px;flex-wrap:wrap}.wacts .btn{margin-left:8px}
 .people-t .tr{grid-template-columns:minmax(0,1fr) auto}.people-t .tr>span:nth-child(n+4){display:none}.people-t .tr>span:nth-child(3){grid-column:1/-1;color:var(--soft)}.people-t .tr.th{display:none}
-.prow{padding:12px}.prow-main{grid-template-columns:repeat(6,minmax(0,1fr))}.prow-main .f{grid-column:span 2}.prow-main .p-name,.prow-main .p-place{grid-column:span 3}.prow-more{grid-template-columns:minmax(0,1fr)}.prow-more .link{justify-self:start}}
+}
 @media print{.side,.top,.btn,.link,.edit,.addphoto,.tabs{display:none!important}body{padding:0!important;background:#fff}}
 @media(max-width:760px){.hrow{grid-template-columns:48px minmax(0,1fr)}.hrow .hcase,.hrow>div{grid-column:2}.range{flex:1 1 45%}.range input{flex:1;min-width:0}}
 .claims{border:0;padding:0;margin:0 0 12px;display:block}.claims legend{font-weight:650;margin-bottom:2px}.claims .claim{border-top:1px solid var(--line);padding:4px 0}.claim .check{display:flex;gap:10px;align-items:center;min-height:42px;cursor:pointer}.claim .check input{width:18px;height:18px;flex:none;margin:0}.claimbody{display:none;padding:0 0 10px 28px}.claim:has([data-claim]:checked) .claimbody{display:grid;gap:10px}
@@ -465,3 +459,14 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .verdict:has([name=how][value=dobropis]:checked) .askvisit, .newclaim:has([name=source][value=zakaznik]:checked) .askown { display: none; }
 .askvisit .hint { margin-top: 6px; }
 .newclaim:has([name=route][value=sami]:checked):not(:has([name=source][value=zakaznik]:checked)) .askown { display: block; }
+
+/* Produkty v novém záznamu, stejné řádky jako v detailu */
+.goods.drafts { margin: 18px 0; border: 1px solid var(--line); border-radius: var(--r); }
+.dhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px 9px 20px; background: var(--head); border-radius: var(--r) var(--r) 0 0; }
+.dhead h2 { margin: 0; }
+.dhead small { margin-left: 6px; font-weight: 500; }
+.drafts .item:last-child { border-radius: 0 0 var(--r) var(--r); }
+.item .noph { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 9px; background: var(--bg); color: var(--soft); }
+.item .ph > img { width: 56px; height: 56px; border-radius: 9px; }
+@container (max-width: 290px) { .item .size { font-size: 15.5px; } .item .qty { padding-inline: 8px; } }
+.drafts .item .warnnote > span { display: inline; white-space: pre-line; }

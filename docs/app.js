@@ -1730,8 +1730,7 @@ function pageForm(section, c, prefill = {}) {
         ${field('Adresa', 'address', v.address, 'maxlength="300" autocomplete="off" placeholder="Ulice, město, PSČ"')}
         ${field('E-mail', 'email', v.email, 'type="email" maxlength="200" autocomplete="off"')}</div>
       <label class="f"><span>${section === 'servis' ? 'Závada nebo požadavek' : 'Co zákazník chce'}</span><textarea name="description" rows="3">${v.description}</textarea></label>
-      ${c ? '' : h`<fieldset class="products"><legend>Produkty <small>nepovinné, jde je doplnit i později</small></legend><div class="prows">${productRow()}</div>
-        <button type="button" class="btn" data-do="radek">${icon('plus')}Další produkt</button></fieldset>`}
+      ${c ? '' : h`<div data-drafts>${draftGoods([])}</div>`}
       <h2>Realizace</h2>
       <div class="grid2">${c ? '' : supplierField()}
         <div class="grid2 tight">${field({ zamereni: 'Termín zaměření', montaz: 'Termín montáže', servis: 'Termín servisu' }[c ? CRM.kindOf(c) : section === 'servis' ? 'servis' : 'zamereni'], 'plannedOn', v.plannedOn, 'type="date"')}${field('Čas', 'plannedTime', v.plannedTime, 'type="time"')}</div>${hoursField(v.plannedHours)}${payField(v.pay)}</div>
@@ -1744,18 +1743,41 @@ function pageForm(section, c, prefill = {}) {
     </form>`];
 }
 
-/** Řádek produktu ve formuláři nového záznamu. Prázdné řádky se neuloží. */
-const productRow = () => h`<div class="prow"><div class="prow-main">
-    <label class="f p-name"><span>Produkt</span><input name="p_name" maxlength="300" placeholder="např. plisé"></label>
-    <label class="f p-place"><span>Pozice</span><input name="p_place" maxlength="300" placeholder="např. kuchyň"></label>
-    <label class="f"><span>Šířka (mm)</span><input name="p_width" inputmode="numeric"></label>
-    <label class="f"><span>Výška (mm)</span><input name="p_height" inputmode="numeric"></label>
-    <label class="f"><span>Kusů</span><input name="p_qty" inputmode="numeric" value="1"></label></div>
-  <div class="prow-more"><label class="f"><span>Kategorie</span><select name="p_category"><option value="">Stejná jako u záznamu</option>${options(Object.entries(CATEGORIES))}</select></label>
-    ${supplierField(0, { name: 'p_supplier', empty: 'Stejný jako u záznamu' })}
-    <label class="f"><span>Poznámka</span><input name="p_note" maxlength="2000"></label>
-    <label class="f"><span>Fotky</span><input type="file" accept="image/*" multiple></label>
-    <button type="button" class="link danger" data-do="radekpryc">Odebrat</button></div></div>`;
+/* Produkty nového záznamu: stejné okno i řádky jako v detailu. Do založení je drží formulář, prvek po prvku { data, same, supplier, supplierNew, photos }. */
+const drafts = new WeakMap();
+const draftForm = () => app.querySelector('form[data-do=ulozit]');
+const draftsOf = () => drafts.get(draftForm()) ?? [];
+function setDrafts(list) {
+  drafts.set(draftForm(), list);
+  draftForm().querySelector('[data-drafts]').innerHTML = draftGoods(list).s;
+}
+function draftRow({ data, supplier, supplierNew, photos }, n) {
+  const sup = supplier === 'new' ? supplierNew : supplierName(Number(supplier));
+  const info = [data.place, sup && supplier ? sup : ''].filter(Boolean).join(' · ');
+  return h`<article class="item"><div class="ph">${photos.length ? h`<img src="${photos[0][2] ??= URL.createObjectURL(photos[0][1])}" alt="Fotka produktu">${photos.length > 1 ? h`<em aria-hidden="true">${photos.length}</em>` : ''}` : h`<span class="noph">${icon(data.category)}</span>`}</div>
+    <div class="name"><b>${data.name || CATEGORIES[data.category]}</b>${info ? h`<small>${info}</small>` : ''}${data.note ? h`<span class="warnnote">${icon('pozor')}<span>${data.note}</span></span>` : ''}</div>
+    <span class="size ${data.width || data.height ? '' : 'none'}">${data.width || data.height ? h`${num(data.width)} × ${num(data.height)}<small> mm</small>` : 'bez rozměrů'}</span>
+    <span class="qty">${data.qty} ks</span><i class="chev" aria-hidden="true"></i>
+    <details class="dots"><summary aria-label="Možnosti produktu ${n + 1}" title="Upravit, odebrat">${DOTS}</summary><div><button type="button" data-draft="${n}">${icon('upravit')}Upravit</button><button type="button" data-do="navrhpryc" data-at="${n}">${icon('kos')}Odebrat</button></div></details></article>`;
+}
+const draftGoods = (list) => h`<section class="goods drafts"><div class="dhead"><h2>Produkty <small>${list.length ? `${list.reduce((sum, x) => sum + x.data.qty, 0)} ks` : 'zatím žádné'}</small></h2><button type="button" class="btn small" data-draft="novy" aria-label="Přidat produkt">${icon('plus')}Přidat</button></div>
+  ${list.length ? list.map(draftRow) : h`<p class="empty">Zatím žádné produkty. Přidejte výrobek s rozměry, poznámkou a fotkou, nebo je doplňte později.</p>`}</section>`;
+/** Okno s produktem v ještě nezaloženém záznamu. Kategorii a dodavatele předvyplní podle formuláře. */
+function openDraft(at) {
+  const x = draftsOf()[at];
+  const f = new FormData(draftForm());
+  const main = { category: f.get('category'), subtype: f.get('subtype') };
+  const it = x ? { ...x.data, ...(x.same && main) } : null;
+  const supplier = x ? x.supplier : f.get('supplier') === 'new' ? '' : f.get('supplier');
+  popup(itemWindow({ id: 'produkt-navrh', attrs: h`data-do="navrh" data-at="${x ? at : ''}"`, it, cat: it ?? main, supplier: Number(supplier) || 0, remove: x && h`data-do="navrhpryc" data-at="${at}"` }), 'produkt-navrh');
+  if (x?.supplier === 'new') {
+    const box = document.getElementById('produkt-navrh');
+    const select = box.querySelector('[data-supplier]');
+    select.value = 'new';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    box.querySelector('[name=supplierNew]').value = x.supplierNew;
+  }
+}
 
 const photoThumb = (p) => h`<a href="#" data-photo="${p.id}"><img data-src="${p.id}" alt="Fotka ze dne ${d(p.at)}, otevřít"></a>`;
 const photoAdd = (item, kind = '') => h`<form class="addphoto" data-do="fotky" data-item="${item}" data-kind="${kind}" data-auto><label title="Přidat foto">${icon('foto')}<input type="file" accept="image/*" multiple aria-label="Přidat foto"></label></form>`;
@@ -1792,14 +1814,20 @@ function goodsCard(c) {
     ${c.items.map((it) => itemForm(c, it))}${itemForm(c)}`;
 }
 
-const itemForm = (c, it) => h`<dialog id="produkt-${it?.id ?? 'novy'}" class="wide"><form data-do="produkt" data-item="${it?.id ?? ''}">
-  <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>${categoryFields(it?.category ?? c.category, it?.subtype ?? c.subtype)}
+/** Jediné okno na produkt: v poptávce, zakázce i servisu, při zakládání i v detailu. */
+const itemWindow = ({ id, attrs, it, cat, supplier, remove }) => h`<dialog id="${id}" class="wide"><form ${attrs}>
+  <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>${categoryFields(cat.category, cat.subtype)}
   <div class="grid2">${field('Produkt', 'name', it?.name, 'maxlength="300" placeholder="např. horizontální žaluzie"')}${field('Pozice', 'place', it?.place, 'maxlength="300" placeholder="např. kuchyň, levé okno"')}</div>
   <div class="grid3">${field('Šířka (mm)', 'width', it?.width, 'inputmode="numeric"')}${field('Výška (mm)', 'height', it?.height, 'inputmode="numeric"')}${field('Kusů', 'qty', it?.qty ?? 1, 'inputmode="numeric"')}</div>
-  ${supplierField(it ? it.supplier : c.purchases.length === 1 ? c.purchases[0].supplier : 0)}
+  ${supplierField(supplier)}
   <label class="f"><span>Poznámka</span><textarea name="note" rows="2">${it?.note}</textarea></label>
   <label class="f"><span>Fotky</span><input type="file" accept="image/*" multiple></label>
-  <div class="actions"><button class="btn primary">${it ? 'Uložit' : 'Přidat'}</button>${it ? h`<button type="button" class="btn danger" data-do="produktpryc" data-item="${it.id}" data-confirm="Smazat produkt i s jeho fotkami?">Smazat</button>` : ''}${closeBtn}</div></form></dialog>`;
+  <div class="actions"><button class="btn primary">${it ? 'Uložit' : 'Přidat'}</button>${it ? '' : h`<button class="btn" name="more" value="1">Přidat a další</button>`}${remove ? h`<button type="button" class="btn danger" ${remove}>Smazat</button>` : ''}${closeBtn}</div></form></dialog>`;
+const itemForm = (c, it) => itemWindow({ id: `produkt-${it?.id ?? 'novy'}`, attrs: h`data-do="produkt" data-item="${it?.id ?? ''}"`, it, cat: it ?? c,
+  supplier: it ? it.supplier : c.purchases.length === 1 ? c.purchases[0].supplier : 0, remove: it && h`data-do="produktpryc" data-item="${it.id}" data-confirm="Smazat produkt i s jeho fotkami?"` });
+/** Co je v okně vyplněné, stejně pro nový záznam i pro detail. */
+const itemData = (f) => ({ ...category(f), name: text(f, 'name'), place: text(f, 'place'), note: text(f, 'note'),
+  width: whole(f, 'width', 'Šířka'), height: whole(f, 'height', 'Výška'), qty: whole(f, 'qty', 'Počet kusů') || 1 });
 
 const purchaseForm = (c, p) => h`<dialog id="nakup-${p?.id ?? 'novy'}"><form data-do="nakup" data-row="${p?.id ?? ''}">
   <h2>${p ? 'Objednávka u dodavatele' : 'Zapsat objednávku'}</h2>${supplierField(p?.supplier, { required: true })}
@@ -2484,16 +2512,22 @@ const ACTIONS = {
     go('#/?kdo=vsichni');
     return null;
   },
-  radek(el) {
-    const box = el.closest('.products').querySelector('.prows');
-    box.insertAdjacentHTML('beforeend', productRow().s);
-    box.lastElementChild.querySelector('input').focus();
+  async navrh(el, f) {
+    const main = new FormData(draftForm());
+    const data = itemData(f);
+    if (f.get('supplier') === 'new' && !text(f, 'supplierNew')) throw new UserError('Napište název nového dodavatele.');
+    const list = [...draftsOf()];
+    const at = el.dataset.at === '' ? list.length : Number(el.dataset.at);
+    const same = data.category === main.get('category') && (data.category !== 'vrata' || data.subtype === (main.get('subtype') ?? ''));
+    list[at] = { data, same, supplier: f.get('supplier'), supplierNew: text(f, 'supplierNew'), photos: [...(list[at]?.photos ?? []), ...await readPhotos(el)] };
+    setDrafts(list);
+    el.closest('dialog').close();
+    if (f.get('more')) openDraft('novy');
     return null;
   },
-  radekpryc(el) {
-    const row = el.closest('.prow');
-    if (row.parentElement.children.length === 1) row.insertAdjacentHTML('afterend', productRow().s);
-    row.remove();
+  navrhpryc(el) {
+    setDrafts(draftsOf().filter((x, i) => i !== Number(el.dataset.at)));
+    el.closest('dialog')?.close();
     return null;
   },
   async ulozit(el, f) {
@@ -2503,17 +2537,10 @@ const ACTIONS = {
     if (!data.customer) throw new UserError('Vyplňte jméno zákazníka nebo firmy.');
     const products = [];
     const photos = [];
-    for (const [i, row] of el.querySelectorAll('.prow').entries()) {
-      const g = { get: (k) => row.querySelector(`[name="${k}"]`).value };
-      const cat = text(g, 'p_category') || data.category;
-      const it = {
-        category: cat, subtype: cat === data.category ? data.subtype : '', name: text(g, 'p_name'), place: text(g, 'p_place'), note: text(g, 'p_note'),
-        width: whole(g, 'p_width', `${i + 1}. produkt, šířka`), height: whole(g, 'p_height', `${i + 1}. produkt, výška`), qty: whole(g, 'p_qty', `${i + 1}. produkt, počet`) || 1,
-      };
-      const pics = await readPhotos(row);
-      if (!it.name && !it.place && !it.note && !it.width && !it.height && !pics.length) continue;
-      products.push([it, pics, { get: (k) => row.querySelector(`[name="${k}"]`)?.value }]);
-      photos.push(...pics);
+    for (const x of id ? [] : draftsOf()) {
+      const it = { ...x.data, ...(x.same && { category: data.category, subtype: data.subtype }) };
+      products.push([it, x.photos, { get: (k) => x[k] }]);
+      photos.push(...x.photos.map(([key, blob]) => [key, blob]));
     }
     const c = await change((s) => {
       const saved = CRM.saveCase(s, id, el.dataset.section, data, text(f, 'number'));
@@ -2527,7 +2554,7 @@ const ACTIONS = {
       for (const [it, pics, g] of products) {
         const item = { id: CRM.newId(s), ...it, supplier: 0, form: 0, params: {} };
         saved.items.push(item);
-        CRM.setSupplier(s, saved, item, supplierFrom(s, g, 'p_supplier') || sup);
+        CRM.setSupplier(s, saved, item, supplierFrom(s, g) || sup);
         attach(s, saved, item.id, pics);
       }
       return saved;
@@ -3082,8 +3109,7 @@ const ACTIONS = {
   poznamka: (el, f) => onCase((s, c) => { if (text(f, 'text')) CRM.log(s, c, text(f, 'text'), 'poznamka'); }, [], rowId(el)),
   async produkt(el, f) {
     const id = Number(el.dataset.item);
-    const data = { ...category(f), name: text(f, 'name'), place: text(f, 'place'), note: text(f, 'note'),
-      width: whole(f, 'width', 'Šířka'), height: whole(f, 'height', 'Výška'), qty: whole(f, 'qty', 'Počet kusů') || 1 };
+    const data = itemData(f);
     const photos = await readPhotos(el);
     await onCase((s, c) => {
       let it = c.items.find((x) => x.id === id);
@@ -3094,6 +3120,7 @@ const ACTIONS = {
       attach(s, c, it.id, photos);
       CRM.log(s, c, `${id ? 'Upraven' : 'Přidán'} produkt: ${data.name || CATEGORIES[data.category]}`);
     }, photos);
+    if (f.get('more')) after = () => document.getElementById('produkt-novy')?.showModal();
   },
   produktpryc: (el) => onCase((s, c, ph) => {
     const id = Number(el.dataset.item);
@@ -3318,6 +3345,11 @@ document.addEventListener('click', (ev) => {
       open(Number(el.dataset[key]));
       return;
     }
+  }
+  const draft = t.closest('[data-draft]');
+  if (draft) {
+    openDraft(draft.dataset.draft);
+    return;
   }
   const vendor = t.closest('[data-complain], [data-claimmail], [data-verdict], [data-claimedit], [data-route], [data-visit-ask]');
   if (vendor) {
