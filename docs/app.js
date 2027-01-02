@@ -1202,7 +1202,7 @@ function listParts(path, f, selected = 0) {
         ${hidden ? '' : h`<button type="button" class="btn small fmore" data-do="dalsifiltry" aria-expanded="${more}">${icon('filtr')}${more ? 'Méně filtrů' : 'Další filtry'}</button>`}
         ${active.length ? h`<a class="fclear" href="${noFilter}"><span aria-hidden="true">×</span>Zrušit<em> filtry</em></a>` : ''}</form></div>
     ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => (k === 'nova' && k !== state && !count({ stav: k }) ? '' : h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`))}</nav>`}
-    <div class="fgroups">${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}
+    <div class="fgroups">${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}
       ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l]))}${group('rek', 'Reklamace', [['1', 'S reklamací']])}` : ''}</div>`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };
