@@ -1,6 +1,6 @@
 # Firma Janů CRM
 
-Evidence poptávek, zakázek, zakázek Hörmann a servisu. Funguje v prohlížeči na počítači i v mobilu.
+Evidence poptávek, servisu, objednávek a objednávek Hörmann. Funguje v prohlížeči na počítači i v mobilu.
 
 ## Zkušební verze v HTML
 
@@ -8,7 +8,11 @@ Složka `docs/` je celé CRM jen v HTML a JavaScriptu, bez serveru a databáze. 
 
 Data i fotky zůstávají v prohlížeči, kde byly zadané. Nesdílejí se mezi lidmi ani zařízeními. V Nastavení se dají uložit do souboru a načíst jinde.
 
-Zbytek návodu popisuje serverovou verzi v PHP se společnou databází.
+Objednávka vzniká vždy z poptávky. Čísla přijatých a vydaných faktur se píší přímo do seznamu: po přijaté faktuře ji montéři uvidí v Montáži, vydanou se uzavře.
+
+Data ze starší verze se při prvním otevření sama převedou a jejich původní podobu nabídne ke stažení Nastavení.
+
+Zbytek návodu popisuje serverovou verzi v PHP se společnou databází. Ta zůstala u původních, podrobnějších pravidel.
 
 ## Co je potřeba
 
