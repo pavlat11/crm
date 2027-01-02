@@ -393,6 +393,7 @@ function pageOverview() {
   const box = (path) => h`<section class="card sumbox"><h2><a href="${href(path)}">${PAGES[path][0]}</a> <small>${CRM.search(S, path).length}</small></h2>${map(CRM.LISTS[path], (k, [label]) => {
     if (k === 'vse') return '';
     const n = CRM.search(S, path, { stav: k }).length;
+    if (k === 'nova' && !n) return ''; // objednávka vzniká rovnou objednaná
     return h`<a class="${n ? '' : 'zero'}" href="${href(path, { stav: k })}"><span>${label}</span><b>${n}</b></a>`;
   })}</section>`;
   const live = S.cases.filter((c) => !c.deleted && CRM.isActive(c));
@@ -1186,7 +1187,7 @@ function listParts(path, f, selected = 0) {
   // Možnosti jsou rovnou vypsané: jedno kliknutí filtr zapne, druhé vypne.
   const group = (key, label, list, hideEmpty = false) => {
     const items = list.map(([v, l, pre = '']) => [String(v), l, pre, count({ [key]: String(v) })]).filter(([v, , , n]) => n || !hideEmpty || f[key] === v);
-    return items.length ? h`<div class="fgroup" role="group" aria-label="${label}"><b>${label}</b>${items.map(([v, l, pre, n]) => h`<a class="${n ? '' : 'zero'}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}${l} <small>${n}</small></a>`)}</div>` : '';
+    return items.length ? h`<div class="fgroup f-${key}" role="group" aria-label="${label}"><b>${label}</b><div>${items.map(([v, l, pre, n]) => h`<a class="${n ? '' : 'zero'}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}<span>${l}</span><small>${n}</small></a>`)}</div></div>` : '';
   };
   const hidden = active.filter((k) => k !== 'kat' && k !== 'kdo').length;
   const more = moreFilters || hidden > 0;
@@ -1200,8 +1201,8 @@ function listParts(path, f, selected = 0) {
         ${['kat', 'kdo', 'dod', 'zal', 'rek'].map((k) => (f[k] ? h`<input type="hidden" name="${k}" value="${f[k]}">` : ''))}
         ${hidden ? '' : h`<button type="button" class="btn small fmore" data-do="dalsifiltry" aria-expanded="${more}">${icon('filtr')}${more ? 'Méně filtrů' : 'Další filtry'}</button>`}
         ${active.length ? h`<a class="fclear" href="${noFilter}"><span aria-hidden="true">×</span>Zrušit<em> filtry</em></a>` : ''}</form></div>
-    ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`)}</nav>`}
-    <div class="fgroups">${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l]))}${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}
+    ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => (k === 'nova' && k !== state && !count({ stav: k }) ? '' : h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`))}</nav>`}
+    <div class="fgroups">${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}
       ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l]))}${group('rek', 'Reklamace', [['1', 'S reklamací']])}` : ''}</div>`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };

@@ -70,8 +70,9 @@ test('do montáže až po fakturách od všech dodavatelů, pryč až s vydanou'
   const [a, b] = [supplier(s, 'Climax'), supplier(s, 'Trido')];
   const c = order(s, { suppliers: [a, b] });
   const inWork = () => M.work(s, 'montaz').includes(c);
-  eq([M.stage(c), inWork()], ['nova', false]);
-  M.setStep(s, c, 'objednano', true);
+  eq([M.stage(c), inWork()], ['objednano', false]); // z poptávky vzniká rovnou objednaná
+  M.setStep(s, c, 'objednano', false);
+  eq(M.stage(c), 'nova');
   M.setFap(s, c, { [a]: ' F1 ;F2' });
   eq([c.fap[a], M.status(c)[0], inWork()], ['F1, F2', 'Faktura 1 ze 2', false]);
   M.setFap(s, c, { [b]: 'F3' });
@@ -257,6 +258,6 @@ test('ukázková data mají platné záznamy a všechny stavy', () => {
   eq(new Set(numbers).size, numbers.length);
   for (const k of Object.keys(M.WORK)) ok(M.work(s, k).length, k);
   for (const k of ['poptavky', 'objednavky', 'hormann', 'vyrizene']) ok(M.search(s, k).length, k);
-  eq(new Set(s.cases.filter((c) => M.isOrder(c)).map(M.stage)).size, 5);
+  eq([...new Set(s.cases.filter((c) => M.isOrder(c)).map(M.stage))].sort(), ['fap', 'fav', 'hotovo', 'objednano']); // neobjednaná z poptávky nevznikne
   ok(s.cases.filter((c) => c.description.startsWith('K vyzkoušení:')).length >= 8);
 });

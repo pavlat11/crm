@@ -355,13 +355,13 @@
     log(s, c, SECTIONS[section].add);
     return c;
   }
-  /** Z poptávky objednávka s dalším číslem v řadě. Vše vyplněné zůstává. */
+  /** Z poptávky objednávka s dalším číslem v řadě. Vše vyplněné zůstává a zboží je tím objednané. */
   function toOrder(s, c, hormann = fromHormann(s, c)) {
     if (isOrder(c)) return c;
     if (c.section === 'servis') throw new UserError('Servis nejdřív v úpravě údajů změňte na poptávku.');
     const from = numberOf(c);
     if (c.state === 'zamerit') archive(c);
-    Object.assign(c, { no: nextOrder(s, hormann), hormann, year: hormann ? thisYear() : 0, section: 'zakazka', state: '', closeReason: '' });
+    Object.assign(c, { no: nextOrder(s, hormann), hormann, year: hormann ? thisYear() : 0, section: 'zakazka', state: '', closeReason: '', steps: { ...c.steps, objednano: true } });
     touch(c);
     log(s, c, `Objednávka ${numberOf(c)} vytvořená z poptávky ${from}`);
     return c;
@@ -679,7 +679,6 @@
         toOrder(s, c);
         if (more.also) c.suppliers = [...new Set([...c.suppliers, supplier(more.also[4])])];
         const at3 = ['nova', 'objednano', 'fap', 'hotovo', 'fav'].indexOf(goal);
-        if (at3 > 0) setStep(s, c, 'objednano', true);
         if (at3 > 1) setFap(s, c, Object.fromEntries(fapKeys(c).map((k, i) => [k, `26${pad(1180 + n * 7 + i, 5)}`])));
         if (at3 > 2) setMounted(s, c, true);
         if (at3 > 3) setFav(s, c, `2026${pad(n + 40, 4)}`);
@@ -702,7 +701,7 @@
     [27, 25, 24].forEach((age, i) => add('zakazka', age, 'hotovo', G[i + 2], { on: today(-3 - i), time: '08:00', hours: 3 }));
     [23, 22, 21, 20, 19, 18].forEach((age, i) => add('zakazka', age, 'fap', G[(i + 4) % 10], i < 4 ? { on: next(1 + (i >> 1)), time: ['08:00', '11:00'][i % 2], hours: 2, users: crew.slice(i % 2, i % 2 + 1) } : {}));
     [17, 16, 15, 14, 13].forEach((age, i) => add('zakazka', age, 'objednano', G[(i * 3) % 10], i === 1 ? { deposit: { size: kc(15000), paid: true } } : {}));
-    [12, 11, 10].forEach((age, i) => add('zakazka', age, 'nova', G[i + 6], i === 0 ? { deposit: { size: '50 %', paid: false } } : {}));
+    [12, 11, 10].forEach((age, i) => add('zakazka', age, 'objednano', G[i + 6], i === 0 ? { deposit: { size: '50 %', paid: false } } : {}));
     [12, 9, 8].forEach((age, i) => add('poptavka', age, 'nabidka', G[i + 1]));
     [7, 6, 5].forEach((age, i) => add('poptavka', age, 'zamereno', G[i + 5]));
     [6, 4, 3, 2, 1, 1, 0].forEach((age, i) => add('poptavka', age, 'zamerit', G[(i * 7) % 10], i < 3 ? { on: next(1 + i), time: ['13:00', '09:00', ''][i], users: crew.slice(i, i + 1) } : {}));
@@ -714,7 +713,7 @@
     show('zakazka', 'objednano', G[4], 'Hotel Příklad', 'V seznamu dopište číslo faktury přijaté a objednávka se objeví montérovi v Montáži.');
     show('zakazka', 'objednano', G[1], 'Stavby Vzorek s.r.o.', 'Dva dodavatelé, každý má svou fakturu. K montáži půjde, až budou obě.', { also: ['venkovni', 'Předokenní roleta', '1100 × 1500 mm', '', 'Alupra'] });
     show('zakazka', 'hotovo', G[8], 'Kancelář Vzorov', 'Montér už má hotovo. Ze seznamu zmizí, až doplníte číslo faktury vydané.');
-    show('zakazka', 'nova', G[9], 'Dana Zálohová', 'Čeká se na zálohu. Kliknutím na štítek Záloha ji označíte jako zaplacenou.', { deposit: { size: kc(25000), paid: false } });
+    show('zakazka', 'objednano', G[9], 'Dana Zálohová', 'Čeká se na zálohu. Kliknutím na štítek Záloha ji označíte jako zaplacenou.', { deposit: { size: kc(25000), paid: false } });
     show('zakazka', 'fav', G[7], 'Filip Reklamující', 'Vyřízená objednávka s reklamací. Najdete ji ve Vyřízených pod S reklamací a na Přehledu, dokud reklamaci nevyřešíte.', { claim: 'Spodní lišta je zkřivená, dodavatel pošle novou.' });
     show('servis', 'nevyrizeno', V[0], 'Robert Cvičný', 'Servis má jen Nevyřízeno a Vyřízeno.', { note: 'Volat až po 15. hodině.' });
     if (crew.length > 4) s.absences.push({ id: newId(s), user: crew[4], kind: 'dovolena', from: today(5), to: today(9) });
