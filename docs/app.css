@@ -594,7 +594,6 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .pl :is(.r-sup,.r-no small){display:none}
 @media(max-width:820px){.rows:not(.pl *)>.row .r-no{padding:0;background:none;text-align:right}.rows:not(.pl *)>.row .r-no b{display:inline-block;padding:1px 8px;border-radius:7px;background:#eceef1;color:var(--ink)}.r-no small i{display:inline}}
 @media(max-width:820px){.rows:not(.pl *)>.row .r-who{flex:1 1 0}.rows:not(.pl *)>.row .r-no{flex:none;max-width:50%}}
-/* Číslo je výrazné a od zbytku řádku ho dělí svislá čára */
+/* Číslo je výrazné */
 .row:not(.rh) .r-no{color:var(--ink)}.row:not(.rh) .r-no b{font-size:18px;font-weight:750;letter-spacing:-.01em;line-height:1.2}.pl .row:not(.rh) .r-no b{font-size:16px}
-@container(min-width:760.1px){.rows .row>.r-no{align-self:stretch;display:flex;flex-direction:column;justify-content:center;margin-block:-9px;border-right:1px solid #cfd5dc}.rows .row.rh>.r-no{margin-block:-4px}}
 @media(max-width:820px){.rows:not(.pl *)>.row .r-no b{padding:2px 10px;background:#e2e6eb}}
