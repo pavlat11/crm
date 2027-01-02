@@ -472,7 +472,7 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 /* Seznamy: řádek s čísly faktur a štítky. V úzkém sloupci a na mobilu jsou z řádků kartičky. */
 .rows{container-type:inline-size;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
 .row{position:relative;display:grid;grid-template-columns:70px minmax(0,1.5fr) minmax(0,1.3fr) 100px 140px 128px;gap:0 14px;align-items:center;min-height:54px;padding:7px 16px;border-top:1px solid var(--line)}
-.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 124px 124px 98px 128px 136px}.closed .row{grid-template-columns:72px minmax(0,1.5fr) minmax(0,1.3fr) 104px 170px}.closed.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 140px 140px 96px 120px}
+.orders .row{grid-template-columns:72px minmax(0,1.1fr) minmax(0,1.1fr) 116px 116px 94px 122px 132px}.closed .row{grid-template-columns:72px minmax(0,1.5fr) minmax(0,1.3fr) 104px 170px}.closed.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 140px 140px 96px 120px}
 .row:first-child{border-top:0}.row:not(.rh):hover{background:var(--hover)}.row.sel,.row.sel:hover{background:#eceef1;box-shadow:inset 4px 0 var(--accent)}.row.off{opacity:.65}
 .rh{min-height:38px;padding-block:4px;background:var(--bg);border-radius:var(--r) var(--r) 0 0;font-size:13px;font-weight:600;color:var(--soft)}.rh a{color:inherit;text-decoration:none}.rh a:hover{color:var(--ink);text-decoration:underline}
 .r-no{font-weight:700;white-space:nowrap}.rh .r-no{font-weight:600}
@@ -531,3 +531,13 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 @container(max-width:760px){.r-when small{display:inline}.rows .row .r-go{flex:none;justify-self:auto}.r-go .btn{width:auto;padding-inline:12px}}
 .lineacts{display:flex;gap:16px;margin-left:auto}.link.danger{color:var(--bad)}
 .depform{display:flex;align-items:flex-end;gap:10px}.depform .f{flex:1;min-width:0;margin:0}
+/* Přehlednější řádky: jméno nahoře, obec a štítky pod ním, méně rámečků a barev */
+.row{min-height:62px;padding-block:9px;border-top-color:#eceef1}.rh{min-height:40px;padding-block:4px;background:#fff;border-bottom:1px solid var(--line)}.rh+.row{border-top:0}
+.row:not(.rh) .r-no{font-weight:600;color:var(--soft);font-size:14.5px}.row:not(.rh) .r-who{gap:2px 8px}.row:not(.rh) .r-who .open{flex:1 0 100%;font-size:15.5px;font-weight:650}
+.row .r-who small{font-size:13.5px}.row:not(.rh) .r-what{color:#3d444d}.row .r-what>.i{color:#9aa1ab}.row:not(.rh) .r-when{font-variant-numeric:tabular-nums}
+.row :is(.tagbtn,.kindtag,.rek){padding:1px 7px;font-size:12.5px;font-weight:600;line-height:1.5}.row :is(.tagbtn,.kindtag,.rek) .i{width:13px;height:13px}.row .tagbtn.dep{background:#fff3d9}.row .tagbtn.dep.paid{background:#eaf6f1}.row .rek{background:#f1e6f4!important;color:#6d2c7f!important}.row .rek .i{color:inherit}
+.row .bill input{border-color:transparent;background:#f4f5f7;font-variant-numeric:tabular-nums}.row .bill input::placeholder{color:#8b929c}.row .bill input:hover{border-color:var(--edge)}.row .bill input:focus{background:#fff;border-color:var(--edge)}.row .bill.has input{background:none;color:var(--ink);font-weight:600}.row .bill.has input:hover{background:#fff}
+.row .r-go .btn{background:#f0f2f4;border-color:#f0f2f4;font-weight:600}.row .r-go .btn:hover{background:#e2e5e9;border-color:#e2e5e9}
+@container(max-width:760px){.row{min-height:0;padding-block:12px}.row .bill.has input{background:#f4f5f7}}
+.pl .row{min-height:0}
+.row .r-what>span:first-of-type{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:1.3}
