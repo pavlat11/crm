@@ -255,7 +255,7 @@ const isInstaller = () => Boolean(S.users.find((u) => u.id === S.me)?.installer)
 const PAGES = { poptavky: ['Poptávky', 'poptavka'], objednavky: ['Objednávky', 'zakazka'], hormann: ['Objednávky Hörmann', 'horrman'], vyrizene: ['Vyřízené', 'vyrizene'], vse: ['Hledání', 'hledat'] };
 const listName = (path) => (path === 'vse' ? 'hledani' : path);
 /** Ve kterém seznamu záznam právě je. */
-const pathOf = (c) => (!CRM.isActive(c) ? 'vyrizene' : !CRM.isOrder(c) ? 'poptavky' : c.hormann ? 'hormann' : 'objednavky');
+const pathOf = (c) => (!CRM.isOpen(c) ? 'vyrizene' : !CRM.isOrder(c) ? 'poptavky' : c.hormann ? 'hormann' : 'objednavky');
 
 /* Levé menu jde na počítači zúžit na ikony, prohlížeč si to pamatuje. */
 const menuKey = 'crm-uzke-menu';
@@ -1401,7 +1401,7 @@ async function step(id, fn, message) {
   if (!made) return 'Nic se nezměnilo.';
   lastStep = { id, before };
   openJobs.delete(id);
-  const closed = CRM.isActive(before) && !CRM.isActive(c);
+  const closed = CRM.isOpen(before) && !CRM.isOpen(c);
   return h`${c.customer}: ${typeof message === 'function' ? message(c) : message}.${closed ? h` Je ve <a href="#/vyrizene">Vyřízených</a>.` : ''} <button class="link" data-do="vratit">Vrátit zpět</button>`;
 }
 const STEP_SAID = { zamereno: 'zaměřeno', nabidka: 'nabídka je hotová', vyrizeno: 'vyřízeno', zamerit: 'zpátky k zaměření', nevyrizeno: 'zase nevyřízeno', objednano: 'objednáno', hotovo: 'montáž hotová, zbývá vydaná faktura' };

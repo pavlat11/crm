@@ -212,7 +212,7 @@
   const stepDone = (c, k) => (k === 'fap' ? hasFap(c) : k === 'fav' ? hasFav(c) : Boolean(c.steps[k]));
   /** Objednávka je otevřená až do vydané faktury, poptávka a servis do Vyřízeno. */
   const isOpen = (c) => !c.cancelled && (isOrder(c) ? !hasFav(c) : c.state !== 'vyrizeno');
-  /** Otevřená reklamace vrátí mezi rozpracované i hotový záznam. */
+  /** Ještě je co řešit: nedokončený záznam, nebo hotový s reklamací. Do seznamu rozpracovaných se hotový nevrací. */
   const isActive = (c) => !c.cancelled && (isOpen(c) || Boolean(c.claim));
   /** Všechno zboží je tady, může se montovat. Z montáží zmizí až vydanou fakturou. */
   const toMount = (c) => isOrder(c) && isOpen(c) && hasFap(c);
@@ -584,9 +584,9 @@
   const at2 = (k) => (c) => isOrder(c) && isOpen(c) && stage(c) === k;
   /** Stavy nad seznamem. Jména jsou stejná jako kroky. */
   const LISTS = {
-    poptavky: { vse: ['Vše', (c) => inquiry(c) && isActive(c)], ...Object.fromEntries(['zamerit', 'zamereno', 'nabidka'].map((k) => [k, [STEPS.poptavka[k], (c) => c.section === 'poptavka' && c.state === k]])), servis: ['Servis', (c) => c.section === 'servis' && isActive(c)] },
-    objednavky: { vse: ['Vše', (c) => isOrder(c) && isActive(c)], nova: ['Objednat', at2('nova')], objednano: ['Objednáno', at2('objednano')], montaz: ['K montáži', at2('fap')], hotovo: ['Hotovo, chybí faktura', at2('hotovo')] },
-    vyrizene: { vse: ['Vše', (c) => !isActive(c)], objednavky: ['Objednávky', (c) => !isActive(c) && isOrder(c) && !c.hormann], hormann: ['Hörmann', (c) => !isActive(c) && c.hormann], poptavky: ['Poptávky', (c) => !isActive(c) && c.section === 'poptavka'], servis: ['Servis', (c) => !isActive(c) && c.section === 'servis'] },
+    poptavky: { vse: ['Vše', (c) => inquiry(c) && isOpen(c)], ...Object.fromEntries(['zamerit', 'zamereno', 'nabidka'].map((k) => [k, [STEPS.poptavka[k], (c) => c.section === 'poptavka' && c.state === k]])), servis: ['Servis', (c) => c.section === 'servis' && isOpen(c)] },
+    objednavky: { vse: ['Vše', (c) => isOrder(c) && isOpen(c)], nova: ['Objednat', at2('nova')], objednano: ['Objednáno', at2('objednano')], montaz: ['K montáži', at2('fap')], hotovo: ['Hotovo, chybí faktura', at2('hotovo')] },
+    vyrizene: { vse: ['Vše', (c) => !isOpen(c)], objednavky: ['Objednávky', (c) => !isOpen(c) && isOrder(c) && !c.hormann], hormann: ['Hörmann', (c) => !isOpen(c) && c.hormann], poptavky: ['Poptávky', (c) => !isOpen(c) && c.section === 'poptavka'], servis: ['Servis', (c) => !isOpen(c) && c.section === 'servis'], reklamace: ['S reklamací', (c) => !isOpen(c) && Boolean(c.claim)] },
     hledani: { vse: ['Vše', () => true] },
   };
   const base = LISTS.objednavky;
@@ -715,7 +715,7 @@
     show('zakazka', 'objednano', G[1], 'Stavby Vzorek s.r.o.', 'Dva dodavatelé, každý má svou fakturu. K montáži půjde, až budou obě.', { also: ['venkovni', 'Předokenní roleta', '1100 × 1500 mm', '', 'Alupra'] });
     show('zakazka', 'hotovo', G[8], 'Kancelář Vzorov', 'Montér už má hotovo. Ze seznamu zmizí, až doplníte číslo faktury vydané.');
     show('zakazka', 'nova', G[9], 'Dana Zálohová', 'Čeká se na zálohu. Kliknutím na štítek Záloha ji označíte jako zaplacenou.', { deposit: { size: kc(25000), paid: false } });
-    show('zakazka', 'fav', G[7], 'Filip Reklamující', 'Vyřízená objednávka s reklamací. Je zpátky v seznamu, dokud reklamaci nevyřešíte.', { claim: 'Spodní lišta je zkřivená, dodavatel pošle novou.' });
+    show('zakazka', 'fav', G[7], 'Filip Reklamující', 'Vyřízená objednávka s reklamací. Najdete ji ve Vyřízených pod S reklamací a na Přehledu, dokud reklamaci nevyřešíte.', { claim: 'Spodní lišta je zkřivená, dodavatel pošle novou.' });
     show('servis', 'nevyrizeno', V[0], 'Robert Cvičný', 'Servis má jen Nevyřízeno a Vyřízeno.', { note: 'Volat až po 15. hodině.' });
     if (crew.length > 4) s.absences.push({ id: newId(s), user: crew[4], kind: 'dovolena', from: today(5), to: today(9) });
     return pictures;

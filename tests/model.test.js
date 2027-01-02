@@ -115,15 +115,15 @@ test('záloha má výši a zaplacení', () => {
   eq(c.events[0].text, 'Záloha zaplacená');
 });
 
-test('reklamace je štítek, který hotový záznam vrátí mezi rozpracované', () => {
+test('reklamace je štítek, hotový záznam zůstává mezi vyřízenými', () => {
   const s = M.emptyState();
   const c = order(s);
   M.setFav(s, c, '1');
   eq([list(s, 'objednavky'), list(s, 'vyrizene')], [[], [c.id]]);
   M.setClaim(s, c, ' Skřípe ');
-  eq([c.claim, list(s, 'objednavky')], ['Skřípe', [c.id]]);
+  eq([c.claim, list(s, 'objednavky'), list(s, 'vyrizene', { stav: 'reklamace' }), M.isActive(c)], ['Skřípe', [], [c.id], true]);
   M.setClaim(s, c, '');
-  eq(list(s, 'objednavky'), []);
+  eq([list(s, 'vyrizene', { stav: 'reklamace' }), list(s, 'vyrizene')], [[], [c.id]]);
 });
 
 test('montér vidí svou práci a práci bez montéra', () => {
