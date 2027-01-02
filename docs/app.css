@@ -566,3 +566,6 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .orders .r-fap:has(.bill+.bill) .bill>span::before{content:"FAP "}
 .orders .row .bill input,.orders .row .bill.has input{background:#fff;border-color:#aab1bb}.orders .row .bill.has input{background:#eef7f3;border-color:#9fcdb9}
 }
+/* Zadaná faktura je zeleně */
+.rows .row .bill.has input:not(:focus),.bills2 .bill.has input:not(:focus){background:#d3efdf;border-color:#7cc3a0;color:#0b5a3c;font-weight:700}.rows .row .bill.has input:not(:focus):hover{background:#c3e8d3}
+@container(max-width:760px){.row .bill.has>span{color:#0b5a3c}}
