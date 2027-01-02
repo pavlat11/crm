@@ -257,7 +257,18 @@ function crewField(chosen) {
 }
 /* ---------- Stránky ---------- */
 
-const isInstaller = () => Boolean(S.users.find((u) => u.id === S.me)?.installer);
+const isInstaller = () => !CRM.isAdmin(S.users.find((u) => u.id === S.me));
+const sees = (k) => CRM.sees(S, k);
+/** Smí člověk na tuhle stránku? */
+const mayOpen = (path) => !isInstaller() || ['', 'prace', 'vse'].includes(path) || (path === 'hormann' ? sees('objednavky') : Object.hasOwn(CRM.SEES, path) && sees(path));
+/** Vykreslí jen se záznamy, které člověk smí vidět. Funkce nesmí data měnit. */
+function scoped(draw) {
+  if (sees('vsechny')) return draw();
+  const all = S;
+  S = { ...all, cases: all.cases.filter((c) => CRM.canSee(all, c)) };
+  try { return draw(); } finally { S = all; }
+}
+const MONEY = /faktur|záloh|\bFA[PV]\b|cena|plat|hotovost/i;
 /** Seznamy v menu: cesta → název. Vyřízené a hledání nad všemi jsou zvlášť. */
 const PAGES = { poptavky: ['Poptávky', 'poptavka'], objednavky: ['Objednávky', 'zakazka'], hormann: ['Objednávky Hörmann', 'horrman'], vyrizene: ['Vyřízené', 'vyrizene'], vse: ['Hledání', 'hledat'] };
 const listName = (path) => (path === 'vse' ? 'hledani' : path);
@@ -281,18 +292,23 @@ const searchBar = (q, hint) => h`<form class="search" data-do="hledat" role="sea
 const whoDialog = () => {
   const active = S.users.filter((u) => u.active);
   const pick = (u) => h`<button data-do="jsem" data-user="${u.id}" ${u.id === S.me ? raw('aria-current="true"') : ''}>${badge(u)}${u.name}</button>`;
-  return h`<dialog id="kdo"><h2>Kdo teď s CRM pracuje?</h2><div class="choices">${active.filter((u) => !u.installer).map(pick)}${active.filter((u) => u.installer).map(pick)}</div>
-    <p class="hint">Montér vidí jen svou práci a kalendář, ostatní celé CRM.</p>${closeBtn}</dialog>`;
+  return h`<dialog id="kdo"><h2>Kdo teď s CRM pracuje?</h2><div class="choices">${active.filter(CRM.isAdmin).map(pick)}${active.filter((u) => !CRM.isAdmin(u)).map(pick)}</div>
+    <p class="hint">Správce vidí celé CRM, montér svou práci a to, co mu správce zapne v Nastavení.</p>${closeBtn}</dialog>`;
 };
 const whoBtn = () => h`<a class="gear" href="#" data-open="kdo" title="Změnit, kdo s CRM pracuje">${icon('zakaznici')}<span>${S.users.find((u) => u.id === S.me).name}</span></a>`;
 
-/** Montér má v menu jen svou práci a kalendář. Dole se přepíná, kdo u zařízení je. */
-const installerLayout = (nav, content, q) => h`<header class="side">
+/** Montér má v menu svou práci a to, co mu správce zapnul. Dole se přepíná, kdo u zařízení je. */
+function installerLayout(nav, content, q) {
+  const more = [['poptavky', 'poptavka', 'Poptávky'], ['objednavky', 'zakazka', 'Objednávky'], ['hormann', 'horrman', 'Hörmann'], ['zakaznici', 'zakaznici', 'Zákazníci'], ['vyrizene', 'vyrizene', 'Vyřízené']].filter(([k]) => mayOpen(k));
+  const cur = (k) => (nav === k ? raw('aria-current="page"') : '');
+  const link = ([k, i, l], cls = '') => h`<a class="${cls}" href="#/${k}" ${cur(k)}>${icon(i)}${l}</a>`;
+  return h`<header class="side">
     <a class="brand" href="#/"><img src="logo.png" width="176" height="40" alt="Firma Janů, přehled CRM"></a>
-    <nav><a href="#/" ${nav === 'prace' ? raw('aria-current="page"') : ''}>${icon('servis')}Moje práce</a><a href="#/kalendar" ${nav === 'kalendar' ? raw('aria-current="page"') : ''}>${icon('kalendar')}Kalendář</a></nav>
+    <nav><a href="#/" ${nav === 'prace' ? raw('aria-current="page"') : ''}>${icon('servis')}Moje práce</a>${sees('kalendar') ? link(['kalendar', 'kalendar', 'Kalendář']) : ''}${more.map((x) => link(x, more.length > 1 ? 'desk' : ''))}${more.length > 1 ? h`<a class="mob" href="#" data-open="vice" ${more.some(([k]) => k === nav) ? raw('aria-current="page"') : ''}>${icon('vic')}Více</a>` : ''}</nav>
     ${whoBtn()}${menuBtn}</header>
-  <div class="top">${searchBar(q, 'Hledat zákazníka, adresu, číslo…')}</div>${whoDialog()}
+  <div class="top">${searchBar(q, 'Hledat zákazníka, adresu, číslo…')}</div>${more.length > 1 ? h`<dialog id="vice"><h2>Více</h2><div class="choices">${more.map((x) => link(x))}</div>${closeBtn}</dialog>` : ''}${whoDialog()}
   <main><p class="flash" role="status" hidden></p>${content}</main>`;
+}
 
 function layout(nav, content, q = '') {
   if (isInstaller()) return installerLayout(nav, content, q);
@@ -329,7 +345,7 @@ function mark(value, words) {
 /** Místa, kde se slovo našlo a která v řádku seznamu nejsou vidět. */
 function foundIn(c, words) {
   const shown = new Set(['Číslo', 'Zákazník', 'Typ', 'Stav', 'Druh', 'Termín', 'Produkt']);
-  const list = CRM.texts(S, c).filter(([where, t]) => !shown.has(where) && words.some((w) => CRM.fold(t).includes(w)));
+  const list = CRM.texts(S, c).filter(([where, t]) => !shown.has(where) && (sees('penize') || !MONEY.test(where)) && words.some((w) => CRM.fold(t).includes(w)));
   return [...new Map(list.map((x) => [x.join(), x])).values()].slice(0, 3).map(([where, t]) => {
     const at = Math.max(0, Math.min(...words.map((w) => CRM.fold(t).indexOf(w)).filter((i) => i >= 0)) - 40);
     return h`<span><b>${where}:</b> ${at ? '…' : ''}${mark(t.slice(at, at + 120), words)}${t.length > at + 120 ? '…' : ''}</span>`;
@@ -339,7 +355,7 @@ function foundIn(c, words) {
 const pill = (c) => { const [label, tone] = CRM.status(c); return h`<span class="pill ${tone}">${label}</span>`; };
 const firstIcon = (c) => icon(c.items[0]?.category ?? 'ostatni');
 /** Štítek zálohy: kolik má být a jestli je zaplacená. Kliknutím se to změní. */
-const depositTag = (c) => (c.deposit ? h`<button type="button" class="tagbtn dep ${c.deposit.paid ? 'paid' : ''}" data-deposit="${c.id}" title="${c.deposit.paid ? 'Zaplacená' : 'Zatím nezaplacená'}, kliknutím změníte">${c.deposit.paid ? icon('check') : icon('penize')}<span>${c.deposit.paid ? 'Záloha' : 'Čeká záloha'}${c.deposit.size ? ` ${c.deposit.size}` : ''}</span></button>` : '');
+const depositTag = (c) => (c.deposit && sees('penize') ? h`<button type="button" class="tagbtn dep ${c.deposit.paid ? 'paid' : ''}" data-deposit="${c.id}" title="${c.deposit.paid ? 'Zaplacená' : 'Zatím nezaplacená'}, kliknutím změníte">${c.deposit.paid ? icon('check') : icon('penize')}<span>${c.deposit.paid ? 'Záloha' : 'Čeká záloha'}${c.deposit.size ? ` ${c.deposit.size}` : ''}</span></button>` : '');
 const claimTag = (c) => (c.claim ? h`<button type="button" class="rek" data-claim="${c.id}" title="${c.claim}">${icon('reklamace')}Reklamace</button>` : '');
 /** Políčka na čísla faktur, stejná v seznamu i v detailu. U víc dodavatelů má každý své. */
 const billInput = (c, kind, key, value, label) => h`<label class="bill ${value ? 'has' : ''}"><span>${label}</span><input data-bill="${kind}" data-row="${c.id}" data-key="${key}" value="${value}" maxlength="200" autocomplete="off" placeholder="${/^(FAP|FAV|Číslo)$/.test(label) ? 'číslo' : `${label}: číslo`}" title="${label}" aria-label="${label}, ${c.customer}"></label>`;
@@ -356,7 +372,10 @@ const NEXT = {
   servis: { nevyrizeno: ['vyrizeno', 'Vyřízeno'] },
   zakazka: { nova: ['objednano', 'Objednáno'], objednano: ['fap', 'Faktura přijatá'], fap: ['hotovo', 'Montáž hotová'], hotovo: ['fav', 'Faktura vydaná'] },
 };
-const nextOf = (c) => (CRM.isOpen(c) ? NEXT[c.section][CRM.stage(c)] : null);
+function nextOf(c) {
+  const next = CRM.isOpen(c) ? NEXT[c.section][CRM.stage(c)] : null;
+  return next && ['fap', 'fav'].includes(next[0]) && !sees('penize') ? null : next;
+}
 function nextBtn(c) {
   const next = nextOf(c);
   if (!next) return '';
@@ -425,7 +444,7 @@ const workViewKey = 'crm-prace-pohled';
 const workAsList = () => localStorage.getItem(workViewKey) === 'seznam';
 function pageWork(q) {
   const own = isInstaller();
-  const user = own ? (q.kdo === 'vsichni' ? 0 : S.me) : Number(q.kdo) || 0;
+  const user = own ? (q.kdo === 'vsichni' && sees('vsechny') ? 0 : S.me) : Number(q.kdo) || 0;
   const kind = CRM.WORK[q.druh] ? q.druh : Object.keys(CRM.WORK).find((k) => CRM.work(S, k, user).length) ?? 'zamereni';
   const words = CRM.wordsOf(q.q);
   const list = CRM.work(S, kind, user);
@@ -439,7 +458,7 @@ function pageWork(q) {
   const part = (title, cases, first) => (cases.length ? h`<h2 class="wh2">${title} <small>${cases.length}</small></h2>${asList ? jobRows(cases) : h`<div class="agenda">${cases.map((c, i) => jobCard(c, first && i === 0))}</div>`}` : '');
   return ['prace', h`<div class="head workhead"><h1>${own ? 'Moje práce' : 'Práce montérů'}</h1>
       <div class="seg viewseg" role="group" aria-label="Zobrazení">${[['', 'Karty'], ['seznam', 'Seznam']].map(([v, l]) => h`<button type="button" data-do="pracepohled" data-view="${v}" ${(v === 'seznam') === asList ? raw('aria-current="true"') : ''}>${l}</button>`)}</div>
-      ${own ? h`<div class="seg"><a href="${href('', { druh: kind })}" ${user ? raw('aria-current="true"') : ''}>Moje</a><a href="${href('', { druh: kind, kdo: 'vsichni' })}" ${user ? '' : raw('aria-current="true"')}>Všechny</a></div>`
+      ${own && !sees('vsechny') ? '' : own ? h`<div class="seg"><a href="${href('', { druh: kind })}" ${user ? raw('aria-current="true"') : ''}>Moje</a><a href="${href('', { druh: kind, kdo: 'vsichni' })}" ${user ? '' : raw('aria-current="true"')}>Všechny</a></div>`
     : h`<form class="filters" data-do="filtr" data-path="prace" data-auto><input type="hidden" name="druh" value="${kind}"><select name="kdo" aria-label="Montér"><option value="">Všichni montéři</option>${options(S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]), q.kdo)}</select></form>`}</div>
     <nav class="worktabs" aria-label="Druh práce">${map(CRM.WORK, (k, [label]) => h`<a class="k-${k}" href="${href(path, { druh: k, kdo: q.kdo })}" ${k === kind ? raw('aria-current="true"') : ''}><b>${CRM.work(S, k, user).filter((c) => !c.mounted).length}</b>${label}</a>`)}</nav>
     ${user ? h`<p class="hint">Jsou tu i práce, které zatím nemají žádného montéra.</p>` : ''}
@@ -693,7 +712,8 @@ function popup(html, id) {
 }
 /* Karta zákazníka jako okno nad záznamem. Má vlastní krok v historii, takže ji zavře i tlačítko Zpět v prohlížeči. */
 const cardBox = () => document.getElementById('karta');
-function fillCard() {
+const fillCard = () => scoped(drawCard);
+function drawCard() {
   const box = cardBox();
   if (!box) return;
   const c = S.cases.find((y) => y.id === caseId() && !y.deleted);
@@ -863,7 +883,7 @@ function pageForm(section, c, prefill = {}) {
         ${field('E-mail', 'email', v.email, 'type="email" maxlength="200" autocomplete="off"')}</div>
       <label class="f"><span>Co zákazník chce</span><textarea name="description" rows="3">${raw('\n')}${v.description}</textarea></label>
       ${c ? '' : h`<div data-drafts>${draftGoods([])}</div>`}
-      ${supplierPick(v.suppliers)}${depositFields(v.deposit)}
+      ${supplierPick(v.suppliers)}${sees('penize') ? depositFields(v.deposit) : h`<div hidden>${depositFields(v.deposit)}</div>`}
       <h2>Realizace</h2>
       <div class="grid2">${field('Datum (nepovinné)', 'plannedOn', v.plannedOn, 'type="date"')}${field('Čas (nepovinné)', 'plannedTime', v.plannedTime, 'type="time"')}</div>
       ${crewField(v.users)}
@@ -970,6 +990,7 @@ const NOW = {
 };
 function pageDetail(c) {
   const order = CRM.isOrder(c);
+  const money = sees('penize');
   const client = customerOf(c);
   const others = client.cases.length - 1;
   const userName = (id) => S.users.find((u) => u.id === id)?.name ?? '';
@@ -982,16 +1003,16 @@ function pageDetail(c) {
   const [now, why] = NOW[CRM.stage(c)] ?? [];
   const makeOrder = h`<button class="btn" data-order="${c.id}">${icon('sipka')}Vytvořit objednávku</button>`;
   const main = next && (c.section === 'poptavka' && c.state === 'nabidka' ? h`<button class="btn primary" data-order="${c.id}">${icon('sipka')}Vytvořit objednávku</button><button class="btn" data-finish="${c.id}">Vyřízeno bez objednávky</button>`
-    : h`<button class="btn primary" data-next="${c.id}">${icon('check')}${next[1]}</button>${CRM.stage(c) === 'fap' ? h`<button class="btn" data-step="fav" data-row="${c.id}">Faktura vydaná</button>` : c.section === 'poptavka' ? makeOrder : ''}`);
+    : h`<button class="btn primary" data-next="${c.id}">${icon('check')}${next[1]}</button>${CRM.stage(c) === 'fap' && money ? h`<button class="btn" data-step="fav" data-row="${c.id}">Faktura vydaná</button>` : c.section === 'poptavka' ? makeOrder : ''}`);
   const planned = h`<dl class="info">${info('Datum', c.plannedOn && `${dayName(c.plannedOn)}${c.plannedTime ? ` v ${c.plannedTime}` : ''}${c.plannedHours ? `, ${hrs(c.plannedHours)}` : ''}${c.days > 1 ? `, ${c.days} ${c.days > 4 ? 'dní' : 'dny'}` : ''}`, 'nepovinné')}
       ${info('Montéři', c.users.length && h`<span class="crew">${people(c).map((u) => h`<span>${badge(u)}${u.name}</span>`)}</span>`, 'nikdo')}
       ${info('Dodavatel', c.suppliers.map(supplierName).join(', '), 'nezadaný')}${order ? info('Montáž', c.mounted ? h`<span class="ck">${icon('check')}hotová</span>` : '', 'zatím ne') : ''}</dl>${clashNote(c)}
       <div class="cardacts">${CRM.planDone(c) ? '' : h`<button class="btn small" data-plan="${c.id}">${icon('kalendar')}${c.plannedOn ? 'Změnit datum' : 'Přidat datum'}</button>`}${order && !c.cancelled && (c.mounted || CRM.stage(c) !== 'fap') ? h`<button class="btn small" data-do="montovano" data-row="${c.id}" data-on="${c.mounted ? '' : 1}">${c.mounted ? 'Ještě není hotová' : 'Montáž hotová'}</button>` : ''}</div>`;
   return [path, h`<header class="casehead"><div class="ch-top"><div>
-      <p class="crumb"><a href="${listHref(path)}">${PAGES[path][0]}</a> / <b>${SECTIONS[c.section].one} ${CRM.numberOf(c)}</b>${order && c.inqNo ? ` z poptávky P${c.inqNo}` : ''}</p>
+      <p class="crumb">${mayOpen(path) ? h`<a href="${listHref(path)}">${PAGES[path][0]}</a>` : h`<a href="#/">Moje práce</a>`} / <b>${SECTIONS[c.section].one} ${CRM.numberOf(c)}</b>${order && c.inqNo ? ` z poptávky P${c.inqNo}` : ''}</p>
       <h1>${c.customer}</h1><p class="meta">${pill(c)}${goods(c) ? h`<span>${firstIcon(c)}${goods(c)}</span>` : ''}${depositTag(c)}${claimTag(c)}</p></div>
     <div class="actions"><button class="btn" data-open="dalsi">Možnosti</button></div></div>
-    <ol class="flow few">${axis(c)}</ol>
+    ${order && !money ? '' : h`<ol class="flow few">${axis(c)}</ol>`}
     ${next ? h`<section class="nowbox" aria-label="Aktuální krok"><div><b>${now}</b>${why ? h`<small>${why}</small>` : ''}</div><div class="actions">${main}</div></section>` : ''}</header>
   <div class="detail"><aside>
     ${openCard(c, 'zakaznik', 'Zákazník', c.phone || c.address, h`<dl class="info">${info('Telefon', c.phone && h`<a href="${phoneLink(c)}">${c.phone}</a>`)}${info('Adresa', c.address && h`<a target="_blank" rel="noopener noreferrer" href="${mapLink(c)}">${c.address}</a>`)}
@@ -1002,15 +1023,15 @@ function pageDetail(c) {
     ${c.closeReason ? h`<section class="card brief"><p class="text"><b>${c.cancelled ? 'Zrušeno' : 'Důvod'}</b>${c.closeReason}</p></section>` : ''}
     ${c.claim ? openCard(c, 'reklamace', 'Reklamace', c.claim, h`<p class="text">${c.claim}</p><div class="cardacts"><button class="btn small" data-do="reklamacehotova" data-row="${c.id}">${icon('check')}Vyřešeno</button><button class="btn small" data-claim="${c.id}">${icon('upravit')}Upravit</button></div>`, { cls: 'hot' }) : ''}
     ${c.description || notes.length ? h`<section class="card brief">${c.description ? h`<p class="text"><b>Požadavek</b>${c.description}</p>` : ''}${notes.length ? h`<div class="notes"><b>${notes.length > 1 ? 'Poznámky' : 'Poznámka'}</b><div>${noteList(c)}</div></div>` : ''}</section>` : ''}
-    ${order ? openCard(c, 'faktury', 'Faktury', [Object.values(c.fap).join(', '), c.fav].filter(Boolean).join(' / '), h`<div class="bills2"><div><h3>Přijaté (FAP)</h3>${fapInputs(c, true)}${ticked(c.steps.fap && !CRM.hasFap({ ...c, steps: {} }), 'odškrtnuto bez čísla')}</div><div><h3>Vydané (FAV)</h3>${favInput(c, true)}${ticked(c.steps.fav && !c.fav, 'odškrtnuto bez čísla')}</div></div><p class="hint">Víc faktur oddělte čárkou.</p>`) : ''}
+    ${order && money ? openCard(c, 'faktury', 'Faktury', [Object.values(c.fap).join(', '), c.fav].filter(Boolean).join(' / '), h`<div class="bills2"><div><h3>Přijaté (FAP)</h3>${fapInputs(c, true)}${ticked(c.steps.fap && !CRM.hasFap({ ...c, steps: {} }), 'odškrtnuto bez čísla')}</div><div><h3>Vydané (FAV)</h3>${favInput(c, true)}${ticked(c.steps.fav && !c.fav, 'odškrtnuto bez čísla')}</div></div><p class="hint">Víc faktur oddělte čárkou.</p>`) : ''}
     ${goodsCard(c)}
     ${fold(c, 'fotky', 'Fotky', loose || 'zatím žádné', [['pred', 'Před'], ['po', 'Po'], ['', 'Ostatní']].map(([k, l]) => h`<div class="phase"><b>${l}</b>${photosHtml(c, 0, k)}</div>`))}
     ${fold(c, 'historie', 'Poznámky a historie', notes.length ? `poznámky: ${notes.length}` : '', h`<form class="notebox" data-do="poznamka"><textarea name="text" rows="2" required maxlength="3000" aria-label="Nová poznámka" placeholder="Napište poznámku pro ostatní"></textarea><button class="btn">Přidat</button></form>
-      <ul class="events">${c.events.map((ev) => h`<li class="${ev.kind}"><p class="text">${ev.text}</p>${changes(ev)}<small>${userName(ev.user)}, ${d(ev.at)} ${ev.at.slice(11)}</small></li>`)}</ul>`)}
-    ${c.legacy.length ? fold(c, 'starsi', 'Údaje ze starší verze', '', h`<dl class="info old">${c.legacy.map(([k, t]) => info(k, t))}</dl>`) : ''}
+      <ul class="events">${c.events.filter((ev) => money || ev.kind === 'poznamka' || !MONEY.test([ev.text, ...(ev.detail ?? []).flat()].join(' '))).map((ev) => h`<li class="${ev.kind}"><p class="text">${ev.text}</p>${changes(ev)}<small>${userName(ev.user)}, ${d(ev.at)} ${ev.at.slice(11)}</small></li>`)}</ul>`)}
+    ${c.legacy.length && money ? fold(c, 'starsi', 'Údaje ze starší verze', '', h`<dl class="info old">${c.legacy.map(([k, t]) => info(k, t))}</dl>`) : ''}
   </div></div>
   <dialog id="dalsi" class="menu"><header><h2>Možnosti</h2><button type="button" class="mx" data-close aria-label="Zavřít" title="Zavřít">×</button></header>
-    <div><a class="btn" href="#/z/${c.id}/upravit">${icon('upravit')}Upravit údaje</a>${c.section === 'poptavka' ? makeOrder : ''}<button class="btn" data-deposit="${c.id}">${icon('penize')}Záloha</button><button class="btn" data-claim="${c.id}">${icon('reklamace')}Reklamace</button>
+    <div><a class="btn" href="#/z/${c.id}/upravit">${icon('upravit')}Upravit údaje</a>${c.section === 'poptavka' ? makeOrder : ''}${money ? h`<button class="btn" data-deposit="${c.id}">${icon('penize')}Záloha</button>` : ''}<button class="btn" data-claim="${c.id}">${icon('reklamace')}Reklamace</button>
       ${order ? h`<button class="btn" data-do="rada" data-row="${c.id}">${icon(c.hormann ? 'zakazka' : 'horrman')}<span>${c.hormann ? 'Přesunout do Objednávek' : 'Přesunout do Hörmann'}<small>Dostane číslo z druhé řady</small></span></button>` : ''}</div>
     <div>${order ? c.cancelled ? h`<button class="btn" data-do="zrusit" data-row="${c.id}">${icon('check')}Obnovit objednávku</button>` : h`<button class="btn" data-finish="${c.id}">${icon('zakaz')}Zrušit objednávku</button>` : ''}
       <button class="btn danger" data-do="smazat" data-confirm="Přesunout záznam do koše?">${icon('kos')}Smazat ${what}</button></div></dialog>`];
@@ -1182,7 +1203,7 @@ function listParts(path, f, selected = 0) {
   const defs = CRM.LISTS[name];
   const state = Object.hasOwn(defs, f.stav ?? '') ? f.stav : 'vse';
   const closed = path === 'vyrizene';
-  const orders = path === 'objednavky' || path === 'hormann' || (closed && ['objednavky', 'hormann'].includes(state));
+  const orders = sees('penize') && (path === 'objednavky' || path === 'hormann' || (closed && ['objednavky', 'hormann'].includes(state)));
   const by = f.raz;
   const found = sorted(CRM.search(S, name, f), by);
   const count = (extra) => CRM.search(S, name, { ...f, ...extra }).length;
@@ -1211,8 +1232,8 @@ function listParts(path, f, selected = 0) {
         ${hidden ? '' : h`<button type="button" class="btn small fmore" data-do="dalsifiltry" aria-expanded="${more}">${icon('filtr')}${more ? 'Méně filtrů' : 'Další filtry'}</button>`}
         ${active.length ? h`<a class="fclear" href="${noFilter}"><span aria-hidden="true">×</span>Zrušit<em> filtry</em></a>` : ''}</form></div>
     ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => (k === 'nova' && k !== state && !count({ stav: k }) ? '' : h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${icon(TAB_ICON[k])}${label} <small>${count({ stav: k })}</small></a>`))}</nav>`}
-    <div class="fgroups">${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, surname(u), badge(u), u.name]))}${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}
-      ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l, icon(k === 'ano' ? 'check' : 'penize')]))}${group('rek', 'Reklamace', [['1', 'S reklamací', icon('reklamace')]])}` : ''}</div>`,
+    <div class="fgroups">${sees('vsechny') ? group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, surname(u), badge(u), u.name])) : ''}${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}
+      ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}${sees('penize') ? group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l, icon(k === 'ano' ? 'check' : 'penize')])) : ''}${group('rek', 'Reklamace', [['1', 'S reklamací', icon('reklamace')]])}` : ''}</div>`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };
 }
@@ -1248,8 +1269,10 @@ function paneTools(list, at) {
     <span class="steps">${step((at >= 0 ? at : besideAt) - 1, '↑', 'Předchozí záznam')}${step(at >= 0 ? at + 1 : besideAt, '↓', 'Další záznam')}<span class="at">${at >= 0 ? `${at + 1} z ${list.length}` : ''}</span></span>
     ${fits() ? h`<button class="btn small wideonly" data-do="celasirka">${both ? 'Přes celou šířku' : 'Zobrazit seznam vedle'}</button>` : ''}${both ? h`<a class="rb" href="${beside}" title="Zavřít záznam" aria-label="Zavřít záznam">×</a>` : ''}</div>`;
 }
+/** Montér má seznam vedle záznamu, jen když z něj přišel a smí na něj. */
+const besideOk = (nav) => Boolean(beside) && !beside.startsWith('#/vse') && [nav, beside.slice(2).split('?')[0]].every(mayOpen);
 function withList(c, [nav, content]) {
-  if (isInstaller()) return ['prace', content];
+  if (isInstaller() && !besideOk(nav)) return ['prace', content];
   const parse = () => { const [path, query = ''] = beside.replace(/^#\//, '').split('?'); return [path, Object.fromEntries(new URLSearchParams(query))]; };
   // Seznam, ze kterého se přišlo, zůstane. Jen nový druh záznamu (poptávka → objednávka) otevře svůj seznam.
   if (!beside || (['poptavky', 'objednavky', 'hormann'].includes(parse()[0]) && nav !== 'vyrizene' && parse()[0] !== nav)) beside = href(nav);
@@ -1271,7 +1294,8 @@ function withList(c, [nav, content]) {
 function pageSettings() {
   const userDlg = (u) => h`<dialog id="clovek-${u?.id ?? 'novy'}"><form data-do="clovek" data-row="${u?.id ?? ''}"><h2>${u?.name ?? 'Přidat člověka'}</h2>${field('Jméno', 'name', u?.name, 'required maxlength="80"')}
     <div class="grid2">${field('Písmeno', 'mark', u?.mark, 'maxlength="2" placeholder="např. B"')}${field('Barva', 'color', u?.color ?? '#3d5a80', 'type="color"')}</div>
-    <label class="tickbox"><input type="checkbox" name="installer" ${u?.installer ?? true ? 'checked' : ''}> Montér, jde přiřadit k práci</label>
+    <fieldset class="pick"><legend>Role</legend><div class="cats two2">${[['monter', 'servis', 'Montér'], ['spravce', 'zakaznici', 'Správce']].map(([k, i, l]) => h`<label><input type="radio" name="role" value="${k}" ${(k === 'spravce') === (u ? CRM.isAdmin(u) : false) ? 'checked' : ''}><span>${icon(i)}${l}</span></label>`)}</div></fieldset>
+    <label class="tickbox alsojobs"><input type="checkbox" name="installer" ${u?.installer ? 'checked' : ''}> Jezdí i na montáže, jde přiřadit k práci</label>
     ${u ? h`<label class="tickbox"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Aktivní</label>` : ''}<div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>`;
   const supDlg = (s) => h`<dialog id="dodavatel-${s?.id ?? 'novy'}"><form data-do="dodavatel" data-row="${s?.id ?? ''}"><h2>${s?.name ?? 'Přidat dodavatele'}</h2>${field('Název', 'name', s?.name, 'required maxlength="80"')}
     <div class="grid2">${field('Telefon', 'phone', s?.phone, 'type="tel"')}${field('E-mail', 'email', s?.email, 'type="email"')}</div>${field('Poznámka', 'note', s?.note)}
@@ -1285,7 +1309,10 @@ function pageSettings() {
     <section class="card"><h2>Kdo teď s CRM pracuje</h2><p>Podle toho se podepisuje historie a montér vidí svou práci. Ve zkušební verzi se nikdo nepřihlašuje.</p>
       <form data-do="ja" data-auto><select name="me" aria-label="Kdo pracuje">${options(S.users.filter((u) => u.active).map((u) => [u.id, u.name]), S.me)}</select></form></section>
     <section class="card"><div class="cardhead"><h2>Lidé a montéři</h2><button class="btn" data-open="clovek-novy">${icon('plus')}Přidat</button></div>
-      ${S.users.filter((u) => !u.gone).map((u) => h`<div class="line ${u.active ? '' : 'off'}">${badge(u)}<div><b>${u.name}</b><small>${[u.installer && 'montér', !u.active && 'neaktivní'].filter(Boolean).join(', ')}</small></div><span class="lineacts"><button class="link" data-open="clovek-${u.id}">Upravit</button><button class="link danger" data-do="clovekpryc" data-row="${u.id}" data-confirm="${removeAsk(u)}">Smazat</button></span></div>${userDlg(u)}`)}${userDlg()}</section>
+      ${S.users.filter((u) => !u.gone).map((u) => h`<div class="line ${u.active ? '' : 'off'}">${badge(u)}<div><b>${u.name}</b><small>${[CRM.isAdmin(u) ? 'správce' : 'montér', CRM.isAdmin(u) && u.installer && 'jezdí i na montáže', !u.active && 'neaktivní'].filter(Boolean).join(', ')}</small></div><span class="lineacts"><button class="link" data-open="clovek-${u.id}">Upravit</button><button class="link danger" data-do="clovekpryc" data-row="${u.id}" data-confirm="${removeAsk(u)}">Smazat</button></span></div>${userDlg(u)}`)}${userDlg()}</section>
+    <section class="card"><h2>Co vidí montér</h2><p>Správce vidí vždycky všechno. Montér má svou práci a k tomu, co je tu zapnuté.</p>
+      <form data-do="vidi" data-auto class="sees">${map(CRM.SEES, (k, [label, , note]) => h`<label class="tickbox"><input type="checkbox" name="${k}" ${CRM.installerSees(S, k) ? 'checked' : ''}><span>${label}${note ? h`<small>${note}</small>` : ''}</span></label>`)}</form>
+      <p class="hint">Jen to zpřehlední obrazovku, není to ochrana. Dokud se nikdo nepřihlašuje, může se každý přepnout na správce.</p></section>
     <section class="card"><div class="cardhead"><h2>Dodavatelé</h2><button class="btn" data-open="dodavatel-novy">${icon('plus')}Přidat</button></div>
       ${S.suppliers.filter((s) => !s.gone).sort(byName).map((s) => h`<div class="line ${s.active ? '' : 'off'}"><div><b>${s.name}</b><small>${[s.phone, s.email, s.note, !s.active && 'skrytý'].filter(Boolean).join(', ')}</small></div><span class="lineacts"><button class="link" data-open="dodavatel-${s.id}">Upravit</button><button class="link danger" data-do="dodavatelpryc" data-row="${s.id}" data-confirm="Smazat dodavatele ${s.name}? U záznamů, kde už je vybraný, zůstane.">Smazat</button></span></div>${supDlg(s)}`)}${supDlg()}</section>
   </div><div>
@@ -1303,6 +1330,7 @@ function pageSettings() {
   </div></div>`];
 }
 
+const pageNoAccess = () => ['', h`<div class="notice"><h1>Tohle montér nevidí</h1><p>Zapnout to může správce v Nastavení, v části Co vidí montér.</p><a class="btn primary" href="#/">Moje práce</a></div>`];
 const pageMissing = () => ['', h`<div class="notice"><h1>Tady nic není</h1><p>Záznam neexistuje nebo byl smazán.</p><a class="btn primary" href="#/">Na přehled</a></div>`];
 
 /* ---------- Vykreslení ---------- */
@@ -1314,6 +1342,7 @@ function route() {
   if (old) { history.replaceState(null, '', `#/${old}`); shownHash = location.hash; }
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const q = Object.fromEntries(new URLSearchParams(query));
+  if (isInstaller() && !mayOpen(path) && !/^(z|zakaznik|nova)\//.test(path)) return pageNoAccess();
   if (!path) return isInstaller() ? pageWork(q) : pageOverview();
   if (path === 'prace') return pageWork(q);
   if (path === 'kalendar') return pageCalendar(q);
@@ -1346,8 +1375,7 @@ function render() {
   const typed = on && { at: `[data-bill="${on.dataset.bill}"][data-row="${on.dataset.row}"][data-key="${on.dataset.key}"]`, value: on.value };
   shownHash = location.hash;
   lastLists.set(location.hash.slice(2).split('?')[0], location.hash);
-  const [nav, content, q] = route();
-  app.innerHTML = layout(nav, content, q);
+  app.innerHTML = scoped(() => layout(...route()));
   applyMenu();
   holdBar();
   document.title = `${app.querySelector('h1')?.textContent.trim() ?? 'Přehled'} · Firma Janů CRM`;
@@ -1386,7 +1414,7 @@ document.addEventListener('focusout', () => { for (const wait of [100, 400]) set
 
 /** Po změně šířky okna nebo menu přidá či schová seznam vedle záznamu. Rozdělané okno nechá být. */
 function refit() {
-  if (S && !isInstaller() && /^#\/z\/\d+$/.test(location.hash) && split() !== Boolean(app.querySelector('.panes')) && !document.querySelector('dialog[open]')) render();
+  if (S && (!isInstaller() || app.querySelector('.ptool')) && /^#\/z\/\d+$/.test(location.hash) && split() !== Boolean(app.querySelector('.panes')) && !document.querySelector('dialog[open]')) render();
 }
 addEventListener('resize', refit);
 function go(hash) {
@@ -1731,14 +1759,19 @@ const ACTIONS = {
     return null;
   },
   async ja(el, f) { await change((s) => { s.me = Number(f.get('me')); }); return 'Uloženo.'; },
+  async vidi(el, f) {
+    await change((s) => { s.settings.see = Object.fromEntries(Object.keys(CRM.SEES).map((k) => [k, f.has(k)])); });
+    return 'Uloženo. Platí pro všechny montéry.';
+  },
   async clovek(el, f) {
-    const data = { name: text(f, 'name'), mark: text(f, 'mark').toUpperCase(), color: text(f, 'color'), installer: f.has('installer') };
+    const data = { name: text(f, 'name'), mark: text(f, 'mark').toUpperCase(), color: text(f, 'color'), admin: f.get('role') === 'spravce', installer: f.get('role') !== 'spravce' || f.has('installer') };
     if (!data.name) throw new UserError('Vyplňte jméno.');
     await change((s) => {
       const u = s.users.find((x) => x.id === Number(el.dataset.row));
       if (u && u.id === s.me && !f.has('active')) throw new UserError('Nejdřív nahoře vyberte, že pracuje někdo jiný.');
       if (u) Object.assign(u, data, { active: f.has('active') });
       else s.users.push({ id: CRM.newId(s), ...data, active: true });
+      CRM.needAdmin(s);
     });
     return 'Uloženo.';
   },

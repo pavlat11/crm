@@ -583,3 +583,5 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 @media(min-width:821px){.f-kat>div{grid-template-columns:repeat(2,minmax(0,1.3fr)) repeat(2,minmax(0,1fr))}.fgroup a{min-height:46px}}
 .whotabs .i{flex:none;width:18px;height:18px;color:var(--soft)}.whotabs a[aria-current] .i{color:#fff}.fgroup a:not([aria-current]) .i{color:var(--ink)}
 .choices :is(a,button){text-align:left}.choices .i{flex:none}
+.sees{display:grid;gap:4px;margin:10px 0}.sees .tickbox{align-items:flex-start;min-height:40px;padding:6px 0}.sees .tickbox input{flex:none;margin-top:3px}.sees small{display:block;color:var(--soft);font-size:13.5px;font-weight:400}
+.alsojobs{margin-top:10px}form:has([name=role][value=monter]:checked) .alsojobs{display:none}

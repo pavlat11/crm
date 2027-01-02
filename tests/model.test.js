@@ -261,3 +261,21 @@ test('ukázková data mají platné záznamy a všechny stavy', () => {
   eq([...new Set(s.cases.filter((c) => M.isOrder(c)).map(M.stage))].sort(), ['fap', 'fav', 'hotovo', 'objednano']); // neobjednaná z poptávky nevznikne
   ok(s.cases.filter((c) => c.description.startsWith('K vyzkoušení:')).length >= 8);
 });
+
+test('role: montér vidí jen zapnuté, aspoň jeden správce zůstane', () => {
+  const s = M.emptyState();
+  const [boss, a, b] = s.users;
+  eq([M.isAdmin(boss), M.isAdmin(a)], [true, false]); // i data bez role
+  const mine = make(s, 'poptavka', { users: [a.id] });
+  const other = make(s, 'poptavka', { users: [b.id] });
+  const free = make(s, 'poptavka');
+  s.me = a.id;
+  eq([M.sees(s, 'kalendar'), M.sees(s, 'penize'), M.sees(s, 'zakaznici')], [true, true, false]);
+  ok(M.canSee(s, other));
+  s.settings.see = { vsechny: false };
+  eq([mine, other, free].map((c) => M.canSee(s, c)), [true, false, true]);
+  s.me = boss.id;
+  ok(M.canSee(s, other) && M.sees(s, 'zakaznici'));
+  s.me = a.id;
+  throws(() => M.removeUser(s, boss.id), M.UserError);
+});

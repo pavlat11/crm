@@ -429,20 +429,23 @@
     }
     const lists = [['users', 'člověk', (u) => u.name], ['suppliers', 'dodavatel', (x) => x.name],
       ['absences', 'volno', (a) => `${s.users.find((u) => u.id === a.user)?.name}, ${AWAY[a.kind].toLowerCase()} ${d(a.from)}${a.to === a.from ? '' : ` až ${d(a.to)}`}`]];
-    const WORDS = { name: 'Jméno', phone: 'Telefon', email: 'E-mail', note: 'Poznámka', mark: 'Písmeno', color: 'Barva', installer: 'Montér', active: 'Aktivní' };
+    const WORDS = { name: 'Jméno', phone: 'Telefon', email: 'E-mail', note: 'Poznámka', mark: 'Písmeno', color: 'Barva', admin: 'Správce', installer: 'Jezdí na montáže', active: 'Aktivní' };
+    const role = (u) => ({ ...u, admin: isAdmin(u) });
     const show = (v) => (v === true ? 'ano' : v === false ? 'ne' : v || NO);
     for (const [key, word, name] of lists) {
       for (const x of s[key]) {
         const a = old[key].find((y) => y.id === x.id);
         if (!a) logShared(s, `Přidáno: ${word} ${name(x)}`);
         else if (!a.gone !== !x.gone) logShared(s, `${x.gone ? 'Smazáno' : 'Vráceno'}: ${word} ${name(x)}`);
-        else if (!same(a, x)) logShared(s, `Upraveno: ${word} ${name(x)}`, Object.keys(WORDS).filter((k) => a[k] !== x[k]).map((k) => [WORDS[k], show(a[k]), show(x[k])]));
+        else if (!same(a, x)) logShared(s, `Upraveno: ${word} ${name(x)}`, ((p, q) => Object.keys(WORDS).filter((k) => p[k] !== q[k]).map((k) => [WORDS[k], show(p[k]), show(q[k])]))(...(key === 'users' ? [role(a), role(x)] : [a, x])));
       }
       for (const a of old[key]) if (!s[key].some((x) => x.id === a.id)) logShared(s, `Zrušeno: ${word} ${name(a)}`);
     }
     const [m, n] = [old.settings, s.settings];
     if (m.hours !== n.hours) logShared(s, 'Nastavení: kalendář', [['Obvyklá délka práce', `${m.hours} h`, `${n.hours} h`]]);
     if ((m.deposit ?? '') !== (n.deposit ?? '')) logShared(s, 'Nastavení: obvyklá záloha', [['Výše', m.deposit || NO, n.deposit || NO]]);
+    const seen = Object.keys(SEES).filter((k) => installerSees(old, k) !== installerSees(s, k));
+    if (seen.length) logShared(s, 'Nastavení: co vidí montér', seen.map((k) => [SEES[k][0], show(installerSees(old, k)), show(installerSees(s, k))]));
     if (old.me !== s.me) logShared(s, `S CRM teď pracuje ${s.users.find((u) => u.id === s.me)?.name}`);
   }
   const wordsOf = (q) => fold(q).split(/\s+/).filter(Boolean);
@@ -486,6 +489,23 @@
   /** Nedokončená práce montéra, po jeho smazání zůstane bez montéra. */
   const openJobsOf = (s, user) => s.cases.filter((c) => c.users.includes(user) && isOpen(c) && !c.mounted);
   /** Smazaný člověk zmizí z výběrů i z nedokončené práce. U hotové práce a v historii jeho jméno zůstane. */
+  /* Role: správce vidí vše, montér to, co mu správce v Nastavení zapne. Není to ochrana, zatím se nikdo nepřihlašuje. */
+  const isAdmin = (u) => Boolean(u && (u.admin ?? !u.installer)); // starší data roli nemají
+  /** Co jde montérovi zapnout: [název, výchozí, vysvětlení]. */
+  const SEES = {
+    kalendar: ['Kalendář', true, ''],
+    vsechny: ['Práci všech montérů', true, 'Vypnuté: jen svou a tu, která ještě nikoho nemá.'],
+    penize: ['Faktury a zálohy', true, 'Čísla FAP a FAV, výši zálohy a zda je zaplacená.'],
+    poptavky: ['Seznam poptávek', false, ''], objednavky: ['Seznam objednávek', false, 'I objednávky Hörmann.'],
+    vyrizene: ['Vyřízené', false, ''], zakaznici: ['Seznam zákazníků', false, ''],
+  };
+  const installerSees = (s, k) => s.settings.see?.[k] ?? SEES[k][1];
+  const sees = (s, k) => isAdmin(s.users.find((u) => u.id === s.me)) || installerSees(s, k);
+  /** Smí člověk, který s CRM pracuje, tenhle záznam vidět? */
+  const canSee = (s, c) => sees(s, 'vsechny') || !c.users.length || c.users.includes(s.me) || c.past.some((p) => p.users.includes(s.me));
+  function needAdmin(s) {
+    if (!s.users.some((u) => u.active && !u.gone && isAdmin(u))) throw new UserError('Aspoň jeden aktivní správce musí zůstat, jinak by se nikdo nedostal do Nastavení.');
+  }
   function removeUser(s, id) {
     const u = s.users.find((x) => x.id === id && !x.gone);
     if (!u) throw new UserError('Tenhle člověk už je smazaný.');
@@ -497,6 +517,7 @@
     }
     s.absences = s.absences.filter((a) => a.user !== id);
     Object.assign(u, { active: false, gone: true });
+    needAdmin(s);
     return undo;
   }
   function restoreUser(s, { id, active, cases, absences }) {
@@ -729,7 +750,7 @@
     SECTIONS, CATEGORIES, STEPS, NAMES, AWAY, LOST, KINDS, WORK, LISTS, DEPOSITS, UserError,
     today, addDays, addMonths, monday, workday, d, kc, fold, emptyState, upgrade, newId, numberOf, nextInquiry, nextOrder, renumber, setSeries, isOrder, fromHormann, depositSize, depositText, fapKeys, fapCount, hasFap, hasFav, stepDone, isOpen, isActive, toMount, stage, status,
     setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, productName, goods, logShared, audit, history, wordsOf,
-    kindOf, planDone, visits, allVisits, plan, openJobsOf, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, texts, search, addSamples,
+    kindOf, planDone, visits, allVisits, plan, openJobsOf, isAdmin, SEES, installerSees, sees, canSee, needAdmin, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, texts, search, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CRM = api;
