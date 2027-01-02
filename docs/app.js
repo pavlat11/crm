@@ -412,6 +412,9 @@ function pageOverview() {
 
 /** Rozbalená je první nehotová práce a ty, které si montér otevřel sám. */
 const openJobs = new Map();
+/** Karty, nebo úsporný seznam. Volba se pamatuje v tomto zařízení. */
+const workViewKey = 'crm-prace-pohled';
+const workAsList = () => localStorage.getItem(workViewKey) === 'seznam';
 function pageWork(q) {
   const own = isInstaller();
   const user = own ? (q.kdo === 'vsichni' ? 0 : S.me) : Number(q.kdo) || 0;
@@ -424,8 +427,10 @@ function pageWork(q) {
   const now = todo.filter((c) => c.plannedOn && c.plannedOn <= today());
   const soon = todo.filter((c) => c.plannedOn > today());
   const free = todo.filter((c) => !c.plannedOn);
-  const part = (title, cases, first) => (cases.length ? h`<h2 class="wh2">${title} <small>${cases.length}</small></h2><div class="agenda">${cases.map((c, i) => jobCard(c, first && i === 0))}</div>` : '');
-  return ['prace', h`<div class="head"><h1>${own ? 'Moje práce' : 'Práce montérů'}</h1>
+  const asList = workAsList();
+  const part = (title, cases, first) => (cases.length ? h`<h2 class="wh2">${title} <small>${cases.length}</small></h2>${asList ? jobRows(cases) : h`<div class="agenda">${cases.map((c, i) => jobCard(c, first && i === 0))}</div>`}` : '');
+  return ['prace', h`<div class="head workhead"><h1>${own ? 'Moje práce' : 'Práce montérů'}</h1>
+      <div class="seg viewseg" role="group" aria-label="Zobrazení">${[['', 'Karty'], ['seznam', 'Seznam']].map(([v, l]) => h`<button type="button" data-do="pracepohled" data-view="${v}" ${(v === 'seznam') === asList ? raw('aria-current="true"') : ''}>${l}</button>`)}</div>
       ${own ? h`<div class="seg"><a href="${href('', { druh: kind })}" ${user ? raw('aria-current="true"') : ''}>Moje</a><a href="${href('', { druh: kind, kdo: 'vsichni' })}" ${user ? '' : raw('aria-current="true"')}>Všechny</a></div>`
     : h`<form class="filters" data-do="filtr" data-path="prace" data-auto><input type="hidden" name="druh" value="${kind}"><select name="kdo" aria-label="Montér"><option value="">Všichni montéři</option>${options(S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]), q.kdo)}</select></form>`}</div>
     <nav class="worktabs" aria-label="Druh práce">${map(CRM.WORK, (k, [label]) => h`<a class="k-${k}" href="${href(path, { druh: k, kdo: q.kdo })}" ${k === kind ? raw('aria-current="true"') : ''}><b>${CRM.work(S, k, user).filter((c) => !c.mounted).length}</b>${label}</a>`)}</nav>
@@ -433,7 +438,7 @@ function pageWork(q) {
     ${now.length > 1 ? h`<p class="dayacts">${dayRoute(now)}</p>` : ''}
     ${part('Dnes a po termínu', now, true)}${part('Domluvený termín', soon, !now.length)}${part('Bez termínu', free, !now.length && !soon.length)}
     ${list.length ? '' : h`<p class="empty">${{ zamereni: 'Nic tu není. Objeví se tu poptávky ve stavu Zaměřit.', montaz: 'Nic tu není. Objednávka sem přijde, jakmile je zapsaná přijatá faktura od dodavatele.', servis: 'Nic tu není. Objeví se tu nevyřízené servisy a opravy.' }[kind]}</p>`}
-    ${wait.length ? h`<details class="donejobs" data-fold="hotove" ${folds.get('hotove') ? 'open' : ''}><summary>Hotovo, čeká na vydanou fakturu <small>${wait.length}</small></summary><div class="agenda">${wait.map((c) => jobCard(c, false))}</div></details>` : ''}`];
+    ${wait.length ? h`<details class="donejobs" data-fold="hotove" ${folds.get('hotove') ? 'open' : ''}><summary>Hotovo, čeká na vydanou fakturu <small>${wait.length}</small></summary>${asList ? jobRows(wait) : h`<div class="agenda">${wait.map((c) => jobCard(c, false))}</div>`}</details>` : ''}`];
 }
 /** Dnešní práce jako jedna trasa v mapách. */
 function dayRoute(list) {
@@ -442,6 +447,18 @@ function dayRoute(list) {
   const last = stops.pop();
   return h`<a class="btn small" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(last)}&waypoints=${encodeURIComponent(stops.slice(0, 9).join('|'))}">${icon('navigace')}Trasa dne</a>`;
 }
+const DONE_WORD = { zamereni: 'Zaměřeno', montaz: 'Hotovo', servis: 'Vyřízeno' };
+/** Seznam pro montéra: kdy, kdo a kde, telefon, co a jak. Zbytek je v detailu. */
+const jobRows = (cases) => h`<div class="jrows">${cases.map((c) => {
+  const note = notesOf(c)[0];
+  return h`<article class="jr" data-case="${c.id}">
+    <span class="jr-when">${c.plannedOn ? h`<b>${d(c.plannedOn)}</b> ${c.plannedTime}` : h`<small>bez termínu</small>`}</span>
+    <span class="jr-who"><a class="jr-name" href="#/z/${c.id}">${c.customer}</a>${people(c).map(badge)}${c.address ? h`<a class="jr-adr" target="_blank" rel="noopener noreferrer" href="${routeLink(c)}" title="Navigovat">${c.address}</a>` : h`<small>bez adresy</small>`}</span>
+    <span class="jr-tel">${c.phone ? h`<a href="${phoneLink(c)}">${icon('telefon')}${c.phone}</a>` : ''}</span>
+    <div class="jr-what">${c.items.map((it) => h`<p><b>${CRM.productName(it)}</b>${[it.note, it.note2].filter(Boolean).map((x) => h` <span class="text">${x}</span>`)}</p>`)}${!c.items.length && c.description ? h`<p class="text">${c.description}</p>` : ''}
+      ${c.claim ? h`<p class="text jr-claim">Reklamace: ${c.claim}</p>` : ''}${note ? h`<p class="text jr-note">${note.text}</p>` : ''}</div>
+    <span class="jr-do">${c.mounted ? h`<span class="pill done">Hotovo</span>` : h`<button class="btn" data-next="${c.id}" data-ask="1">${icon('check')}${DONE_WORD[CRM.kindOf(c)]}</button>`}</span></article>`;
+})}</div>`;
 const notesOf = (c) => c.events.filter((e) => e.kind === 'poznamka');
 /** Všechny poznámky od nejnovější. Když je jich moc, starší se rozbalí kliknutím. */
 function noteList(c) {
@@ -465,7 +482,7 @@ function jobCard(c, first) {
       <form class="notebox" data-do="poznamka" data-row="${c.id}"><input name="text" required maxlength="3000" aria-label="Nová poznámka" placeholder="Poznámka z místa"><button class="btn">Přidat</button></form></div>
     <div class="jacts"><div class="big2">${c.phone ? h`<a class="btn" href="${phoneLink(c)}">${icon('telefon')}Zavolat</a>` : ''}${c.address ? h`<a class="btn" target="_blank" rel="noopener noreferrer" href="${routeLink(c)}">${icon('navigace')}Navigovat</a>` : ''}</div>
       <div class="pair">${shots('pred', 'Foto před')}${shots('po', 'Foto po')}</div>
-      ${c.mounted ? h`<p class="hint">Z montáží zmizí, jakmile kancelář doplní číslo vydané faktury.</p>` : h`<button class="btn primary jdone" data-next="${c.id}">${icon('check')}${{ zamereni: 'Zaměřeno', montaz: 'Hotovo', servis: 'Vyřízeno' }[kind]}</button>`}
+      ${c.mounted ? h`<p class="hint">Z montáží zmizí, jakmile kancelář doplní číslo vydané faktury.</p>` : h`<button class="btn primary jdone" data-next="${c.id}">${icon('check')}${DONE_WORD[kind]}</button>`}
       <div class="jmore">${c.mounted ? h`<button class="link" data-do="montovano" data-row="${c.id}" data-on="">Ještě není hotovo</button>` : h`<button class="link" data-plan="${c.id}">${c.plannedOn ? 'Změnit termín' : 'Zadat termín'}</button>`}
         <a class="link" href="#/z/${c.id}">Celý záznam ${CRM.numberOf(c)}</a></div></div></div></details>`;
 }
@@ -1456,6 +1473,7 @@ const ACTIONS = {
     localStorage.setItem(calFilterKey, JSON.stringify(f));
     after = () => app.querySelector(`.calside [data-key="${key}"][data-value="${value}"]`)?.focus({ preventScroll: true });
   },
+  pracepohled(el) { localStorage.setItem(workViewKey, el.dataset.view); },
   kalpanel() { localStorage.setItem(calPanelKey, calPanel() ? 'ne' : 'ano'); after = () => app.querySelector('.calpanel')?.focus({ preventScroll: true }); },
   kalvyber(el, f) { localStorage.setItem(calFilterKey, JSON.stringify({ ...calFilter(), stav: text(f, 'stav') })); },
   kalzrusit() {
