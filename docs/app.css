@@ -473,8 +473,8 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 
 /* Seznamy: řádek s čísly faktur a štítky. V úzkém sloupci a na mobilu jsou z řádků kartičky. */
 .rows{container-type:inline-size;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
-.row{position:relative;display:grid;grid-template-columns:58px minmax(0,1.5fr) minmax(0,1.3fr) 104px 150px 164px;gap:0 14px;align-items:center;min-height:54px;padding:7px 16px;border-top:1px solid var(--line)}
-.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 128px 128px 78px 132px 142px}.closed .row{grid-template-columns:72px minmax(0,1.5fr) minmax(0,1.3fr) 104px 170px}.closed.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 140px 140px 96px 120px}
+.row{position:relative;display:grid;grid-template-columns:70px minmax(0,1.5fr) minmax(0,1.3fr) 100px 140px 128px;gap:0 14px;align-items:center;min-height:54px;padding:7px 16px;border-top:1px solid var(--line)}
+.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 124px 124px 98px 128px 136px}.closed .row{grid-template-columns:72px minmax(0,1.5fr) minmax(0,1.3fr) 104px 170px}.closed.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 140px 140px 96px 120px}
 .row:first-child{border-top:0}.row:not(.rh):hover{background:var(--hover)}.row.sel,.row.sel:hover{background:#eceef1;box-shadow:inset 4px 0 var(--accent)}.row.off{opacity:.65}
 .rh{min-height:38px;padding-block:4px;background:var(--bg);border-radius:var(--r) var(--r) 0 0;font-size:13px;font-weight:600;color:var(--soft)}.rh a{color:inherit;text-decoration:none}.rh a:hover{color:var(--ink);text-decoration:underline}
 .r-no{font-weight:700;white-space:nowrap}.rh .r-no{font-weight:600}
@@ -528,3 +528,6 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 @media(max-width:820px){html{scroll-padding:64px 0 84px}}
 .casehead .meta :is(.tagbtn,.rek) .i{color:inherit}
 .casehead .meta>span:has(>.i){display:inline-flex;align-items:center;gap:7px}.casehead .meta>span>.i{flex:none}
+/* Čas je pod datem a tlačítka vyplní sloupec, aby nic nepřesahovalo a hlavička seděla. */
+.r-when small{display:block;line-height:1.25}.rows:not(.pl *) .r-go{justify-self:stretch}.r-go .btn{width:100%;padding-inline:8px}.rh .r-go{text-align:left}
+@container(max-width:760px){.r-when small{display:inline}.rows .row .r-go{flex:none;justify-self:auto}.r-go .btn{width:auto;padding-inline:12px}}
