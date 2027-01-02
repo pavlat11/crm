@@ -144,7 +144,7 @@ const PATHS = {
   vnitrni: '<path d="M4 4h16M5 8h14M5 12h14M5 16h14M12 16v4"/>',
   venkovni: '<path d="M4 4h16v16H4zM4 8h16M4 11h16M4 14h16"/>',
   vrata: '<path d="M3 21V8l9-5 9 5v13M7 21V11h10v10M7 14h10M7 17h10"/>',
-  ostatni: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+  ostatni: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM14 14h6v6h-6z"/><circle cx="7" cy="17" r="3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   hledat: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   mapa: '<path d="M12 21s7-6.2 7-11.500a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
@@ -180,6 +180,8 @@ PATHS.kos = '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>';
 PATHS.penize = '<path d="M3 6h18v12H3zM7 12h.01M17 12h.01"/><circle cx="12" cy="12" r="2.500"/>';
 PATHS.navigace = '<path d="m4 11 16-7-7 16-2-7z"/>';
 PATHS.zvonek = '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>';
+PATHS.montaz = '<path d="M4 4h11l5 4v2H4zM8 10h4v11H8z"/>';
+PATHS.auto = '<path d="M2 6h12v11H2zM14 10h4l4 3.500V17h-8"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>';
 const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`);
 const DOTS = raw('<svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="9" r="1.8"/><circle cx="9" cy="9" r="1.8"/><circle cx="15" cy="9" r="1.8"/></svg>');
 const badge = (u) => h`<span class="mark" style="--c:${u.color}" title="${u.name}">${u.mark || u.name[0]}</span>`;
@@ -1165,6 +1167,8 @@ function pageCustomer(key) {
 
 /* ---------- Seznamy ---------- */
 
+/** Ikony záložek nad seznamem. */
+const TAB_ICON = { vse: 'vic', zamerit: 'metr', zamereno: 'check', nabidka: 'zprava', servis: 'servis', nova: 'vozik', objednano: 'vozik', montaz: 'montaz', hotovo: 'faktura', objednavky: 'zakazka', hormann: 'horrman', poptavky: 'poptavka', reklamace: 'reklamace' };
 let moreFilters = false; // rozbalené Další filtry, platí do zavření aplikace
 const isListPath = (path) => Object.hasOwn(PAGES, path);
 /** Seznam a vše kolem něj. Stejný se ukazuje na celé stránce i vedle otevřeného záznamu. */
@@ -1201,9 +1205,9 @@ function listParts(path, f, selected = 0) {
         ${['kat', 'kdo', 'dod', 'zal', 'rek'].map((k) => (f[k] ? h`<input type="hidden" name="${k}" value="${f[k]}">` : ''))}
         ${hidden ? '' : h`<button type="button" class="btn small fmore" data-do="dalsifiltry" aria-expanded="${more}">${icon('filtr')}${more ? 'Méně filtrů' : 'Další filtry'}</button>`}
         ${active.length ? h`<a class="fclear" href="${noFilter}"><span aria-hidden="true">×</span>Zrušit<em> filtry</em></a>` : ''}</form></div>
-    ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => (k === 'nova' && k !== state && !count({ stav: k }) ? '' : h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`))}</nav>`}
+    ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => (k === 'nova' && k !== state && !count({ stav: k }) ? '' : h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${icon(TAB_ICON[k])}${label} <small>${count({ stav: k })}</small></a>`))}</nav>`}
     <div class="fgroups">${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}
-      ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l]))}${group('rek', 'Reklamace', [['1', 'S reklamací']])}` : ''}</div>`,
+      ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name, icon('auto')]), true)}${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l, icon(k === 'ano' ? 'check' : 'penize')]))}${group('rek', 'Reklamace', [['1', 'S reklamací', icon('reklamace')]])}` : ''}</div>`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };
 }
