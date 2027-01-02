@@ -585,3 +585,6 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .choices :is(a,button){text-align:left}.choices .i{flex:none}
 .sees{display:grid;gap:4px;margin:10px 0}.sees .tickbox{align-items:flex-start;min-height:40px;padding:6px 0}.sees .tickbox input{flex:none;margin-top:3px}.sees small{display:block;color:var(--soft);font-size:13.5px;font-weight:400}
 .alsojobs{margin-top:10px}form:has([name=role][value=monter]:checked) .alsojobs{display:none}
+.pager em{font-style:normal}.pager nav>*{display:flex;justify-content:center;align-items:center;gap:6px}.pager .pgstep,.pager .pgoff{padding-inline:12px}.pl .pager em{display:none}.pl .pager nav{flex-wrap:wrap}
+@media(max-width:480px){.pager em{display:none}}
+@media(max-width:480px){.pager nav>*{flex:1 1 0;min-width:0;max-width:46px;padding-inline:0}.pager .pgstep,.pager .pgoff{padding-inline:0}}

@@ -198,22 +198,22 @@ const href = (path, query = {}) => {
   return `#/${path}${q ? `?${q}` : ''}`;
 };
 /* Stránkování: číslo stránky je v adrese, takže návrat z detailu skončí na stejném místě. Počet na stránku si pamatuje prohlížeč. */
-const PAGE_SIZES = [25, 50, 100];
+const PAGE_SIZES = [10, 25, 50, 100];
 const pageSizeKey = 'crm-na-stranku';
 const pageSize = () => (PAGE_SIZES.includes(Number(localStorage.getItem(pageSizeKey))) ? Number(localStorage.getItem(pageSizeKey)) : PAGE_SIZES[0]);
 /** Vrátí záznamy zvolené stránky a lištu pod seznam. Bez čísla v adrese je to první stránka. */
-function paged(list, path, q) {
+function paged(list, path, q, key = 'str') {
   const size = pageSize();
   const last = Math.max(1, Math.ceil(list.length / size));
-  const now = Math.min(last, Math.max(1, Math.floor(Number(q.str)) || 1));
+  const now = Math.min(last, Math.max(1, Math.floor(Number(q[key])) || 1));
   const from = (now - 1) * size;
   const shown = list.slice(from, from + size);
   if (list.length <= PAGE_SIZES[0]) return [shown, ''];
-  const to = (n) => href(path, { ...q, str: n > 1 ? n : '' });
+  const to = (n) => href(path, { ...q, [key]: n > 1 ? n : '' });
   const near = [...new Set([1, now - 1, now, now + 1, last])].filter((n) => n >= 1 && n <= last);
-  const arrow = (n, sign, label) => (n < 1 || n > last ? h`<span class="pgoff" aria-hidden="true">${sign}</span>` : h`<a href="${to(n)}" aria-label="${label}">${sign}</a>`);
+  const arrow = (n, text, label) => (n < 1 || n > last ? h`<span class="pgoff" aria-hidden="true">${text}</span>` : h`<a class="pgstep" href="${to(n)}" aria-label="${label}">${text}</a>`);
   return [shown, h`<div class="pager"><span>${from + 1} až ${from + shown.length} z ${list.length}</span>
-    ${last > 1 ? h`<nav aria-label="Stránky">${arrow(now - 1, '‹', 'Předchozí stránka')}${near.map((n, i) => h`${i && n - near[i - 1] > 1 ? h`<span>…</span>` : ''}<a href="${to(n)}" ${n === now ? raw('aria-current="page"') : ''} aria-label="Stránka ${n}">${n}</a>`)}${arrow(now + 1, '›', 'Další stránka')}</nav>` : ''}
+    ${last > 1 ? h`<nav aria-label="Stránky">${arrow(now - 1, h`‹<em>Předchozí</em>`, 'Předchozí stránka')}${near.map((n, i) => h`${i && n - near[i - 1] > 1 ? h`<span>…</span>` : ''}<a href="${to(n)}" ${n === now ? raw('aria-current="page"') : ''} aria-label="Stránka ${n}">${n}</a>`)}${arrow(now + 1, h`<em>Další</em>›`, 'Další stránka')}</nav>` : ''}
     <form data-do="nastranku" data-auto><label>Na stránku <select name="size">${options(PAGE_SIZES.map((n) => [n, n]), size)}</select></label></form></div>`];
 }
 /** Odkaz zpět na seznam tak, jak byl naposledy zobrazený, i s filtrem a stránkou. */
@@ -451,21 +451,24 @@ function pageWork(q) {
   const path = own ? '' : 'prace';
   const todo = list.filter((c) => !c.mounted);
   const wait = list.filter((c) => c.mounted);
-  const now = todo.filter((c) => c.plannedOn && c.plannedOn <= today());
-  const soon = todo.filter((c) => c.plannedOn > today());
-  const free = todo.filter((c) => !c.plannedOn);
+  const split3 = (cases) => [cases.filter((c) => c.plannedOn && c.plannedOn <= today()), cases.filter((c) => c.plannedOn > today()), cases.filter((c) => !c.plannedOn)];
+  const whole = split3(todo);
+  // Stránka jde přes všechny tři části v pořadí, jak jsou pod sebou. Číslo u nadpisu je vždy celkový počet.
+  const [onPage, pager] = paged(whole.flat(), path, q);
+  const [now, soon, free] = split3(onPage);
+  const [waiting, waitPager] = paged(wait, path, q, 'hotove');
   const asList = workAsList();
-  const part = (title, cases, first) => (cases.length ? h`<h2 class="wh2">${title} <small>${cases.length}</small></h2>${asList ? jobRows(cases) : h`<div class="agenda">${cases.map((c, i) => jobCard(c, first && i === 0))}</div>`}` : '');
+  const part = (title, cases, total, first) => (cases.length ? h`<h2 class="wh2">${title} <small>${total.length}</small></h2>${asList ? jobRows(cases) : h`<div class="agenda">${cases.map((c, i) => jobCard(c, first && i === 0))}</div>`}` : '');
   return ['prace', h`<div class="head workhead"><h1>${own ? 'Moje práce' : 'Práce montérů'}</h1>
       <div class="seg viewseg" role="group" aria-label="Zobrazení">${[['', 'Karty'], ['seznam', 'Seznam']].map(([v, l]) => h`<button type="button" data-do="pracepohled" data-view="${v}" ${(v === 'seznam') === asList ? raw('aria-current="true"') : ''}>${l}</button>`)}</div>
       ${own && !sees('vsechny') ? '' : own ? h`<div class="seg"><a href="${href('', { druh: kind })}" ${user ? raw('aria-current="true"') : ''}>Moje</a><a href="${href('', { druh: kind, kdo: 'vsichni' })}" ${user ? '' : raw('aria-current="true"')}>Všechny</a></div>`
     : h`<form class="filters" data-do="filtr" data-path="prace" data-auto><input type="hidden" name="druh" value="${kind}"><select name="kdo" aria-label="Montér"><option value="">Všichni montéři</option>${options(S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]), q.kdo)}</select></form>`}</div>
     <nav class="worktabs" aria-label="Druh práce">${map(CRM.WORK, (k, [label]) => h`<a class="k-${k}" href="${href(path, { druh: k, kdo: q.kdo })}" ${k === kind ? raw('aria-current="true"') : ''}><b>${CRM.work(S, k, user).filter((c) => !c.mounted).length}</b>${label}</a>`)}</nav>
     ${user ? h`<p class="hint">Jsou tu i práce, které zatím nemají žádného montéra.</p>` : ''}
-    ${now.length > 1 ? h`<p class="dayacts">${dayRoute(now)}</p>` : ''}
-    ${part('Dnes a po termínu', now, true)}${part('Domluvený termín', soon, !now.length)}${part('Bez termínu', free, !now.length && !soon.length)}
+    ${whole[0].length > 1 ? h`<p class="dayacts">${dayRoute(whole[0])}</p>` : ''}
+    ${part('Dnes a po termínu', now, whole[0], true)}${part('Domluvený termín', soon, whole[1], !now.length)}${part('Bez termínu', free, whole[2], !now.length && !soon.length)}${pager}
     ${list.length ? '' : h`<p class="empty">${{ zamereni: 'Nic tu není. Objeví se tu poptávky ve stavu Zaměřit.', montaz: 'Nic tu není. Objednávka sem přijde, jakmile je zapsaná přijatá faktura od dodavatele.', servis: 'Nic tu není. Objeví se tu nevyřízené servisy a opravy.' }[kind]}</p>`}
-    ${wait.length ? h`<details class="donejobs" data-fold="hotove" ${folds.get('hotove') ? 'open' : ''}><summary>Hotovo, čeká na vydanou fakturu <small>${wait.length}</small></summary>${asList ? jobRows(wait) : h`<div class="agenda">${wait.map((c) => jobCard(c, false))}</div>`}</details>` : ''}`];
+    ${wait.length ? h`<details class="donejobs" data-fold="hotove" ${folds.get('hotove') ? 'open' : ''}><summary>Hotovo, čeká na vydanou fakturu <small>${wait.length}</small></summary>${asList ? jobRows(waiting) : h`<div class="agenda">${waiting.map((c) => jobCard(c, false))}</div>`}${waitPager}</details>` : ''}`];
 }
 /** Dnešní práce jako jedna trasa v mapách. */
 function dayRoute(list) {
@@ -1535,7 +1538,8 @@ const ACTIONS = {
     besidePage = false;
     const [path, query] = (app.querySelector('.panes') ? beside : location.hash).split('?');
     const q = new URLSearchParams(query);
-    if (!q.has('str')) return undefined;
+    if (!q.has('str') && !q.has('hotove')) return undefined;
+    q.delete('hotove');
     q.delete('str'); // jiný počet na stránku začíná zase od první
     goList(`${path}${q.size ? `?${q}` : ''}`);
     return null;
