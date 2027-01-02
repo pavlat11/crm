@@ -450,9 +450,7 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 .hot .flow .now { --c: var(--accent); }
 .hot .flow .refused { --c: var(--bad); }
 
-/* Okno s e-mailem: méně časté možnosti pod hlavními tlačítky */
-.mailmore { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.mailmore .link { min-height: 32px; }
+
 .complaint .cp-acts { flex: 1 1 100%; }
 
 /* Otázka na montáž u zákazníka */
@@ -522,7 +520,7 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .widebtn{width:100%;min-height:48px}.orline{text-align:center;color:var(--soft);font-size:14px}.choices span small{display:block;font-weight:500}.oldcopy{margin:12px 0 0}
 .info.old>div{grid-template-columns:150px minmax(0,1fr)}@media(max-width:820px){.info.old>div{grid-template-columns:110px minmax(0,1fr)}.bills2{grid-template-columns:minmax(0,1fr)}}
 .nowbox small{display:block;margin-top:2px;font-size:14px}.kcard.hot .text{font-weight:550}
-.parts li>span{min-width:0}.parts li small.text{display:block;margin-top:2px;font-size:14px}.signform{display:grid;gap:10px;justify-items:start;margin-bottom:16px}.signform .f{width:100%}
+.parts li>span{min-width:0}.parts li small.text{display:block;margin-top:2px;font-size:14px}
 .cal.we .cr{grid-template-columns:128px repeat(7,minmax(0,1fr))}@media(max-width:820px){.cal.we .cr{grid-template-columns:52px repeat(7,minmax(0,1fr))}}
 .pick>input[name=supplierNew]{position:static;width:100%;height:auto;opacity:1;appearance:none}
 @media(max-width:820px){html{scroll-padding:64px 0 84px}}

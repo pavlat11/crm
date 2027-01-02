@@ -190,14 +190,6 @@ test('smazaný montér zmizí z nedokončené práce a dá se vrátit', () => {
   eq([open.users, s.absences.length, s.users.find((u) => u.id === a).active], [[b, a], 1, true]);
 });
 
-test('e-mail zákazníkovi', () => {
-  const s = M.emptyState();
-  const c = make(s, 'poptavka', { address: 'Ulice 1, Písek', plannedOn: '2030-05-06', plannedTime: '09:00' });
-  const m = M.mail(s, c, 'zamereni');
-  ok(m.body.includes('6. 5. 2030') && m.body.includes('09:00') && m.body.includes('Firma Janů'));
-  ok(!/[{}]/.test(m.subject + m.body));
-});
-
 test('zákazníci se spojí podle kontaktu', () => {
   const s = M.emptyState();
   make(s, 'poptavka', { phone: '601 000 001' });

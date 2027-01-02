@@ -55,23 +55,12 @@
   const AWAY = { dovolena: 'Dovolená', nemoc: 'Nemoc', jine: 'Volno' };
   const LOST = ['Cena', 'Termín', 'Vybral jinou firmu', 'Rozmyslel si to', 'Neozval se'];
 
-  /* Texty pro zákazníka. Řádek, ve kterém chybí údaj ke značce, se vynechá. */
-  const MAILS = {
-    prijeti: ['Poptávka přijata', 'Přijali jsme vaši poptávku', 'Dobrý den,\n\nděkujeme za vaši poptávku: {produkty}.\nBrzy se vám ozveme a domluvíme další postup.\n\n{podpis}'],
-    zamereni: ['Termín zaměření', 'Termín zaměření {den}', 'Dobrý den,\n\npotvrzujeme termín zaměření: {termin}.\nAdresa: {adresa}\nPřijede: {monteri}\n\nPokud vám termín nevyhovuje, dejte nám prosím vědět.\n\n{podpis}'],
-    nabidka: ['Nabídka', 'Cenová nabídka', 'Dobrý den,\n\nposíláme vám nabídku na: {produkty}.\n\nMáte-li dotaz nebo chcete něco změnit, stačí odpovědět na tento e-mail.\n\n{podpis}'],
-    termin: ['Termín montáže', 'Termín montáže {den}', 'Dobrý den,\n\npotvrzujeme termín montáže: {termin}.\nAdresa: {adresa}\nMontujeme: {produkty}\nPřijede: {monteri}\n\nPokud vám termín nevyhovuje, dejte nám prosím vědět.\n\n{podpis}'],
-    servis: ['Termín servisu', 'Termín servisu {den}', 'Dobrý den,\n\npotvrzujeme termín servisu: {termin}.\nAdresa: {adresa}\nPřijede: {monteri}\n\nPokud vám termín nevyhovuje, dejte nám prosím vědět.\n\n{podpis}'],
-    volny: ['Vlastní text', '', 'Dobrý den,\n\n\n\n{podpis}'],
-  };
-  const MAIL_FIELDS = { produkty: 'produkty', cislo: 'číslo', zakaznik: 'jméno zákazníka', termin: 'den i čas', den: 'jen den', cas: 'jen čas', adresa: 'adresa', monteri: 'montéři', podpis: 'váš podpis' };
-
   const newId = (s) => ++s.lastId;
   const NEW_CASE = { customer: '', contact: '', phone: '', email: '', address: '', description: '', state: '', steps: {}, fap: {}, fav: '', mounted: false, suppliers: [], deposit: null, claim: '',
     plannedOn: '', plannedTime: '', plannedHours: 0, days: 1, past: [], users: [], items: [], photos: [], events: [], legacy: [], cancelled: false, closeReason: '', closedOn: '', deleted: false, hormann: false, year: 0, no: 0, inqNo: 0 };
 
   function emptyState() {
-    const s = { version: 2, lastId: 0, me: 0, settings: { hours: 1, mails: {}, signature: 'S pozdravem\nFirma Janů' }, users: [], suppliers: [], cases: [], absences: [], events: [], eventNo: 0 };
+    const s = { version: 2, lastId: 0, me: 0, settings: { hours: 1 }, users: [], suppliers: [], cases: [], absences: [], events: [], eventNo: 0 };
     const people = [['Patrik', 'P', '#3d5a80', false], ['Montér A', 'A', '#8a5a00', true], ['Montér B', 'B', '#c2410c', true],
       ['Montér G', 'G', '#b0307a', true], ['Montér M', 'M', '#2f7d32', true], ['Montér V', 'V', '#1f6fa8', true]];
     for (const [name, mark, color, installer] of people) s.users.push({ id: newId(s), name, mark, color, installer, active: true });
@@ -178,8 +167,7 @@
     order.filter((c) => c.hadInquiry).forEach((c, i) => { c.inqNo = i + 1; });
     order.filter((c) => c.section === 'zakazka' && !c.hormann).forEach((c, i) => { c.no = i + 1; });
     s.cases.forEach((c) => { delete c.hadInquiry; });
-    const { hours, mails, signature } = s.settings;
-    s.settings = { hours: hours || 1, signature: signature ?? '', mails: Object.fromEntries(Object.entries(mails ?? {}).filter(([k]) => MAILS[k])) };
+    s.settings = { hours: s.settings.hours || 1 };
     s.absences ??= [];
     s.events ??= [];
     for (const k of ['invoicesLinked', 'ordersLinked', 'visitsLinked', 'serviceSimple', 'samplesClean', 'claimsLinked']) delete s[k];
@@ -454,8 +442,6 @@
     }
     const [m, n] = [old.settings, s.settings];
     if (m.hours !== n.hours) logShared(s, 'Nastavení: kalendář', [['Obvyklá délka práce', `${m.hours} h`, `${n.hours} h`]]);
-    if (m.signature !== n.signature) logShared(s, 'Nastavení: podpis e-mailů', [['Podpis', cut(m.signature) || NO, cut(n.signature) || NO]]);
-    for (const k of Object.keys(MAILS)) if (!same(m.mails[k], n.mails[k])) logShared(s, `Nastavení: text e-mailu ${MAILS[k][0]}${n.mails[k] ? '' : ', vrácen původní'}`);
     if (old.me !== s.me) logShared(s, `S CRM teď pracuje ${s.users.find((u) => u.id === s.me)?.name}`);
   }
   const wordsOf = (q) => fold(q).split(/\s+/).filter(Boolean);
@@ -589,19 +575,6 @@
       for (const k of ['customer', 'contact', 'phone', 'email', 'address']) x[k] = x.cases.find((c) => c[k])?.[k] ?? '';
       return x;
     });
-  }
-
-  /* ---------- E-maily ---------- */
-
-  const mailText = (s, key) => { const own = s.settings.mails[key]; return { subject: own?.subject ?? MAILS[key][1], body: own?.body ?? MAILS[key][2] }; };
-  function mail(s, c, key) {
-    const day = c.plannedOn && `${at(c.plannedOn).toLocaleDateString('cs-CZ', { weekday: 'long' })} ${d(c.plannedOn)}`;
-    const v = { produkty: goods(c), cislo: numberOf(c), zakaznik: c.customer, den: d(c.plannedOn), cas: c.plannedTime, termin: day && day + (c.plannedTime ? ` v ${c.plannedTime}` : ''), adresa: c.address,
-      monteri: c.users.map((id) => s.users.find((u) => u.id === id)?.name).filter(Boolean).join(', '), podpis: s.settings.signature };
-    const fill = (t) => t.replace(/\{(\w+)\}/g, (all, k) => v[k] ?? '');
-    const t = mailText(s, key);
-    const missing = (line) => [...line.matchAll(/\{(\w+)\}/g)].some(([, k]) => !v[k]);
-    return { subject: fill(t.subject).replace(/[\s,]+$/, ''), body: t.body.split('\n').filter((line) => !missing(line)).map(fill).join('\n').replace(/\u00a0/g, ' ') };
   }
 
   /* ---------- Seznamy ---------- */
@@ -748,10 +721,10 @@
   }
 
   const api = {
-    SECTIONS, CATEGORIES, STEPS, NAMES, AWAY, LOST, MAILS, MAIL_FIELDS, KINDS, WORK, LISTS, DEPOSITS, UserError,
+    SECTIONS, CATEGORIES, STEPS, NAMES, AWAY, LOST, KINDS, WORK, LISTS, DEPOSITS, UserError,
     today, addDays, addMonths, monday, workday, d, kc, fold, emptyState, upgrade, newId, numberOf, nextInquiry, nextOrder, renumber, setSeries, isOrder, fromHormann, depositSize, depositText, fapKeys, fapCount, hasFap, hasFav, stepDone, isOpen, isActive, toMount, stage, status,
     setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, productName, goods, logShared, audit, history, wordsOf,
-    kindOf, planDone, visits, allVisits, plan, openJobsOf, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, mailText, mail, texts, search, addSamples,
+    kindOf, planDone, visits, allVisits, plan, openJobsOf, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, texts, search, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CRM = api;
