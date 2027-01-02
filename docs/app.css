@@ -565,20 +565,14 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 /* Zadaná faktura je zeleně */
 .rows .row .bill.has input:not(:focus),.bills2 .bill.has input:not(:focus){background:#d3efdf;border-color:#7cc3a0;color:#0b5a3c;font-weight:700}.rows .row .bill.has input:not(:focus):hover{background:#c3e8d3}
 @container(max-width:760px){.row .bill.has>span{color:#0b5a3c}}
-/* Filtry seznamu jsou stále vidět. Na mobilu jeden řádek, který se posouvá prstem. */
-.lfil{display:contents}.fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
-.fbar select{flex:none;width:auto;max-width:190px;field-sizing:content;min-height:38px;padding:6px 12px;border-radius:99px;font-weight:600;text-overflow:ellipsis}.fbar select.set{border-color:var(--ink);background-color:#e9ecf0;box-shadow:inset 0 0 0 1px var(--ink)}
-.fclear{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 4px;font-size:14px;font-weight:600;white-space:nowrap}.fclear span{font-size:18px}
-@media(max-width:820px){.lhead{gap:10px}.lfil input[type=search]{order:0;flex:1 0 100%;width:100%}.fbar{flex:1 0 100%;flex-wrap:nowrap;margin-inline:-12px;padding-inline:12px;width:calc(100% + 24px);flex-basis:calc(100% + 24px);overflow-x:auto;scrollbar-width:none}.fbar select{min-height:42px;max-width:220px}.fbar .set{order:-1}.fbar .fclear{order:-2;min-height:42px}}
+/* Filtry seznamu: možnosti vypsané nad seznamem, na mobilu se každá skupina posouvá prstem */
+.lfil{display:contents}.fmore .i{width:18px;height:18px}.fclear{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 4px;font-size:14px;font-weight:600;white-space:nowrap}.fclear span{font-size:18px}
+.fgroups{display:flex;flex-wrap:wrap;gap:8px 28px;margin-bottom:12px}.fgroup{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}.fgroup>b{margin-right:4px;font-size:13.5px;font-weight:600;color:var(--soft);white-space:nowrap}
+.fgroup a{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:3px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:14px;font-weight:550;text-decoration:none;white-space:nowrap}.fgroup a:has(.mark){padding-left:5px}.fgroup a small{color:var(--soft);font-size:12.5px}.fgroup a:hover{border-color:var(--edge);background:var(--hover)}.fgroup a.zero{color:#6d7580}.fgroup a[aria-current]{background:var(--deep);border-color:var(--deep);color:#fff}.fgroup a[aria-current] small{color:#fff}
+@media(max-width:820px){.lhead{gap:10px}.lfil input[type=search]{flex:1 1 0;width:0;min-width:0}.lhead h1{flex:1 0 100%}.fmore{min-height:42px}.fclear{min-height:42px}.fgroups{display:grid;gap:8px}.fgroup{flex-wrap:nowrap;margin-inline:-12px;padding-inline:12px;overflow-x:auto;scrollbar-width:none}.fgroup a{flex:none;min-height:40px}.fgroup a[aria-current]{order:-1}.fgroup>b{order:-2}}
 .lfil input[type=search]{order:0}@container(max-width:760px){.rows .row .r-go{margin-left:auto}}
-/* Panel s filtry vedle seznamu, možnosti rovnou vypsané po skupinách */
-.lside,.sideon{display:none}
-@media(min-width:1200px){.sideon{display:inline-block;font-size:14px}main:has(.lside) .fbar{display:none}.lwrap{display:grid;grid-template-columns:minmax(0,1fr) 228px;gap:16px;align-items:start}
-.lside{position:sticky;top:74px;display:grid;gap:8px;max-height:calc(100vh - 88px);overflow-y:auto;scrollbar-width:thin}.lside header{display:flex;justify-content:space-between;align-items:center;min-height:24px;padding:0 4px}.lside header .link{padding:0;font-size:13.5px}
-.lside section{padding:8px 6px 6px;border:1px solid var(--line);border-radius:var(--r);background:#fff}.lside h2{margin:0 0 2px;padding:0 8px;font:700 13px Inter,sans-serif;letter-spacing:0;text-transform:none;color:var(--soft)}
-.lside section a{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 8px;border-radius:7px;color:var(--ink);font-size:14px;font-weight:550;text-decoration:none}.lside section a>span:not([style]){flex:1;min-width:0;overflow-wrap:anywhere}.lside section a small{color:var(--soft);font-size:12.5px}.lside section a:hover{background:#eef0f3}.lside section a.zero:not([aria-current]){color:#7b838d}.lside section a[aria-current]{background:var(--deep);color:#fff}.lside section a[aria-current] small{color:#fff}}
 @container(min-width:760.1px) and (max-width:1020px){.orders:not(.closed) .row:not(.rh) .r-what{display:flex;grid-column:2;grid-row:2;margin-top:3px;font-size:14px}.orders:not(.closed) .row:not(.rh)>:not(.r-what,.found,.r-who){grid-row:1/span 2}}
 @container(min-width:760.1px) and (max-width:900px){.orders:not(.closed) .row{grid-template-columns:44px minmax(0,1fr) 98px 98px 112px 132px;gap:0 10px}}
-@media(min-width:1200px) and (max-width:1380px){.lwrap{grid-template-columns:minmax(0,1fr) 200px;gap:12px}}
 @container(min-width:760.1px) and (max-width:1020px){.orders:not(.closed) .row:not(.rh):has(.r-when small)>.r-when{display:block;grid-column:5;grid-row:2;align-self:start;font-size:13.5px;color:var(--soft)}.orders:not(.closed) .row:not(.rh) .r-when small{display:inline}.orders:not(.closed) .row:not(.rh):has(.r-when small)>.r-state{grid-row:1;align-self:end}}
 @container(min-width:760.1px) and (max-width:900px){.orders .r-when{white-space:normal}}
+.fclear em{margin-left:-2px;font-style:normal}@media(max-width:820px){.fclear em{display:none}}
