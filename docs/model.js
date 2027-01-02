@@ -447,6 +447,7 @@
       for (const x of s[key]) {
         const a = old[key].find((y) => y.id === x.id);
         if (!a) logShared(s, `Přidáno: ${word} ${name(x)}`);
+        else if (!a.gone !== !x.gone) logShared(s, `${x.gone ? 'Smazáno' : 'Vráceno'}: ${word} ${name(x)}`);
         else if (!same(a, x)) logShared(s, `Upraveno: ${word} ${name(x)}`, Object.keys(WORDS).filter((k) => a[k] !== x[k]).map((k) => [WORDS[k], show(a[k]), show(x[k])]));
       }
       for (const a of old[key]) if (!s[key].some((x) => x.id === a.id)) logShared(s, `Zrušeno: ${word} ${name(a)}`);
@@ -493,6 +494,30 @@
   function plan(s, c, { date, time = c.plannedTime, hours = c.plannedHours, users = c.users, days = c.days }) {
     Object.assign(c, { plannedOn: date, plannedTime: date ? time : '', plannedHours: date ? hours : 0, users: [...users], days: date ? days : 1 });
     log(s, c, date ? `Termín: ${KINDS[kindOf(c)].toLowerCase()} ${d(date)}${time ? ` ${time}` : ''}` : 'Zrušen termín');
+  }
+
+  /** Nedokončená práce montéra, po jeho smazání zůstane bez montéra. */
+  const openJobsOf = (s, user) => s.cases.filter((c) => c.users.includes(user) && isOpen(c) && !c.mounted);
+  /** Smazaný člověk zmizí z výběrů i z nedokončené práce. U hotové práce a v historii jeho jméno zůstane. */
+  function removeUser(s, id) {
+    const u = s.users.find((x) => x.id === id && !x.gone);
+    if (!u) throw new UserError('Tenhle člověk už je smazaný.');
+    if (id === s.me) throw new UserError(`S CRM teď pracuje ${u.name}. Nejdřív nahoře vyberte někoho jiného, pak půjde smazat.`);
+    const undo = { id, active: u.active, cases: openJobsOf(s, id).map((c) => c.id), absences: s.absences.filter((a) => a.user === id) };
+    for (const c of s.cases.filter((x) => undo.cases.includes(x.id))) {
+      c.users = c.users.filter((x) => x !== id);
+      log(s, c, `${u.name} smazán z montérů, práce je ${c.users.length ? 'bez něj' : 'bez montéra'}`);
+    }
+    s.absences = s.absences.filter((a) => a.user !== id);
+    Object.assign(u, { active: false, gone: true });
+    return undo;
+  }
+  function restoreUser(s, { id, active, cases, absences }) {
+    const u = s.users.find((x) => x.id === id);
+    u.active = active;
+    delete u.gone;
+    for (const c of s.cases) if (cases.includes(c.id) && !c.users.includes(id)) { c.users.push(id); log(s, c, `${u.name} vrácen mezi montéry`); }
+    s.absences.push(...absences);
   }
 
   const awayOn = (s, user, date) => s.absences.find((a) => a.user === user && a.from <= date && date <= a.to);
@@ -726,7 +751,7 @@
     SECTIONS, CATEGORIES, STEPS, NAMES, AWAY, LOST, MAILS, MAIL_FIELDS, KINDS, WORK, LISTS, DEPOSITS, UserError,
     today, addDays, addMonths, monday, workday, d, kc, fold, emptyState, upgrade, newId, numberOf, nextInquiry, nextOrder, renumber, setSeries, isOrder, fromHormann, depositSize, depositText, fapKeys, fapCount, hasFap, hasFav, stepDone, isOpen, isActive, toMount, stage, status,
     setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, productName, goods, logShared, audit, history, wordsOf,
-    kindOf, planDone, visits, allVisits, plan, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, mailText, mail, texts, search, addSamples,
+    kindOf, planDone, visits, allVisits, plan, openJobsOf, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, mailText, mail, texts, search, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CRM = api;

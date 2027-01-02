@@ -175,6 +175,21 @@ test('kolize, volno a práce na víc dní', () => {
   eq([b.plannedTime, b.days], ['', 1]);
 });
 
+test('smazaný montér zmizí z nedokončené práce a dá se vrátit', () => {
+  const s = M.emptyState();
+  const [a, b] = s.users.filter((u) => u.installer).map((u) => u.id);
+  const open = make(s, 'servis', { users: [a, b] });
+  const done = order(s, { users: [a] });
+  M.setMounted(s, done, true);
+  s.absences.push({ id: 99, user: a, from: M.today(), to: M.today(), kind: 'nemoc' });
+  const undo = M.removeUser(s, a);
+  eq([open.users, done.users, s.absences, s.users.find((u) => u.id === a).active], [[b], [a], [], false]);
+  throws(() => M.removeUser(s, a), M.UserError);
+  throws(() => M.removeUser(s, s.me), M.UserError);
+  M.restoreUser(s, undo);
+  eq([open.users, s.absences.length, s.users.find((u) => u.id === a).active], [[b, a], 1, true]);
+});
+
 test('e-mail zákazníkovi', () => {
   const s = M.emptyState();
   const c = make(s, 'poptavka', { address: 'Ulice 1, Písek', plannedOn: '2030-05-06', plannedTime: '09:00' });

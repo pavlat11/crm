@@ -1257,14 +1257,18 @@ function pageSettings() {
   const supDlg = (s) => h`<dialog id="dodavatel-${s?.id ?? 'novy'}"><form data-do="dodavatel" data-row="${s?.id ?? ''}"><h2>${s?.name ?? 'Přidat dodavatele'}</h2>${field('Název', 'name', s?.name, 'required maxlength="80"')}
     <div class="grid2">${field('Telefon', 'phone', s?.phone, 'type="tel"')}${field('E-mail', 'email', s?.email, 'type="email"')}</div>${field('Poznámka', 'note', s?.note)}
     ${s ? h`<label class="tickbox"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Nabízet při výběru</label>` : ''}<div class="actions"><button class="btn primary">Uložit</button>${closeBtn}</div></form></dialog>`;
+  const removeAsk = (u) => {
+    const n = CRM.openJobsOf(S, u.id).filter((c) => !c.deleted).length;
+    return `Smazat ${u.name}?${n ? ` Nedokončených prací: ${n}. Zůstanou v CRM, jen už u nich nebude.` : ''} U hotových prací a v historii jméno zůstane.`;
+  };
   const trash = S.cases.filter((c) => c.deleted);
   return ['nastaveni', h`<div class="head"><h1>Nastavení</h1></div><div class="cols even"><div>
     <section class="card"><h2>Kdo teď s CRM pracuje</h2><p>Podle toho se podepisuje historie a montér vidí svou práci. Ve zkušební verzi se nikdo nepřihlašuje.</p>
       <form data-do="ja" data-auto><select name="me" aria-label="Kdo pracuje">${options(S.users.filter((u) => u.active).map((u) => [u.id, u.name]), S.me)}</select></form></section>
     <section class="card"><div class="cardhead"><h2>Lidé a montéři</h2><button class="btn" data-open="clovek-novy">${icon('plus')}Přidat</button></div>
-      ${S.users.map((u) => h`<div class="line ${u.active ? '' : 'off'}">${badge(u)}<div><b>${u.name}</b><small>${[u.installer && 'montér', !u.active && 'neaktivní'].filter(Boolean).join(', ')}</small></div><button class="link" data-open="clovek-${u.id}">Upravit</button></div>${userDlg(u)}`)}${userDlg()}</section>
+      ${S.users.filter((u) => !u.gone).map((u) => h`<div class="line ${u.active ? '' : 'off'}">${badge(u)}<div><b>${u.name}</b><small>${[u.installer && 'montér', !u.active && 'neaktivní'].filter(Boolean).join(', ')}</small></div><span class="lineacts"><button class="link" data-open="clovek-${u.id}">Upravit</button><button class="link danger" data-do="clovekpryc" data-row="${u.id}" data-confirm="${removeAsk(u)}">Smazat</button></span></div>${userDlg(u)}`)}${userDlg()}</section>
     <section class="card"><div class="cardhead"><h2>Dodavatelé</h2><button class="btn" data-open="dodavatel-novy">${icon('plus')}Přidat</button></div>
-      ${[...S.suppliers].sort(byName).map((s) => h`<div class="line ${s.active ? '' : 'off'}"><div><b>${s.name}</b><small>${[s.phone, s.email, s.note, !s.active && 'skrytý'].filter(Boolean).join(', ')}</small></div><button class="link" data-open="dodavatel-${s.id}">Upravit</button></div>${supDlg(s)}`)}${supDlg()}</section>
+      ${S.suppliers.filter((s) => !s.gone).sort(byName).map((s) => h`<div class="line ${s.active ? '' : 'off'}"><div><b>${s.name}</b><small>${[s.phone, s.email, s.note, !s.active && 'skrytý'].filter(Boolean).join(', ')}</small></div><span class="lineacts"><button class="link" data-open="dodavatel-${s.id}">Upravit</button><button class="link danger" data-do="dodavatelpryc" data-row="${s.id}" data-confirm="Smazat dodavatele ${s.name}? U záznamů, kde už je vybraný, zůstane.">Smazat</button></span></div>${supDlg(s)}`)}${supDlg()}</section>
     <section class="card"><h2>Kalendář</h2><form data-do="delka" data-auto><label class="f"><span>Obvyklá délka jedné práce, podle ní se hlídají kolize</span><select name="hours">${options([0.5, 1, 1.5, 2, 3, 4].map((n) => [n, `${String(n).replace('.', ',')} h`]), S.settings.hours)}</select></label></form></section>
   </div><div>
     <section class="card"><h2>E-maily zákazníkům</h2><p>Texty se předvyplní, když v detailu kliknete na E-mail. Před odesláním je můžete upravit.</p>
@@ -1452,6 +1456,7 @@ function suppliersFrom(s, f) {
   if (!name) return ids;
   let x = s.suppliers.find((y) => CRM.fold(y.name) === CRM.fold(name));
   if (!x) s.suppliers.push(x = { id: CRM.newId(s), name, phone: '', email: '', note: '', active: true });
+  else if (x.gone) { delete x.gone; x.active = true; } // znovu napsaný smazaný dodavatel se vrátí
   return [...new Set([...ids, x.id])];
 }
 
@@ -1582,6 +1587,11 @@ const ACTIONS = {
   async vratit() {
     const undo = lastStep;
     if (!undo) throw new UserError('Tohle už jedním kliknutím vrátit nejde, změňte to v detailu.');
+    if (undo.back) {
+      await change(undo.back);
+      lastStep = null;
+      return 'Je to zase jako předtím.';
+    }
     const c = await change((s) => {
       const x = CRM.find(s, undo.id);
       const { events, photos } = x;
@@ -1733,12 +1743,24 @@ const ACTIONS = {
     });
     return 'Uloženo.';
   },
+  async clovekpryc(el) {
+    const id = Number(el.dataset.row);
+    const undo = await change((s) => CRM.removeUser(s, id));
+    lastStep = { back: (s) => CRM.restoreUser(s, undo) };
+    return h`${S.users.find((u) => u.id === id).name}: smazáno. <button class="link" data-do="vratit">Vrátit zpět</button>`;
+  },
+  async dodavatelpryc(el) {
+    const id = Number(el.dataset.row);
+    const was = await change((s) => { const x = s.suppliers.find((y) => y.id === id); const on = x.active; Object.assign(x, { active: false, gone: true }); return on; });
+    lastStep = { back: (s) => { const x = s.suppliers.find((y) => y.id === id); x.active = was; delete x.gone; } };
+    return h`${supplierName(id)}: smazáno. <button class="link" data-do="vratit">Vrátit zpět</button>`;
+  },
   async dodavatel(el, f) {
     const data = Object.fromEntries(['name', 'phone', 'email', 'note'].map((k) => [k, text(f, k)]));
     await change((s) => {
       const id = Number(el.dataset.row);
       if (!data.name) throw new UserError('Vyplňte název dodavatele.');
-      if (s.suppliers.some((x) => x.id !== id && CRM.fold(x.name) === CRM.fold(data.name))) throw new UserError(`Dodavatel „${data.name}“ už v seznamu je.`);
+      if (s.suppliers.some((x) => x.id !== id && !x.gone && CRM.fold(x.name) === CRM.fold(data.name))) throw new UserError(`Dodavatel „${data.name}“ už v seznamu je.`);
       const x = s.suppliers.find((y) => y.id === id);
       if (x) Object.assign(x, data, { active: f.has('active') });
       else s.suppliers.push({ id: CRM.newId(s), ...data, active: true });
