@@ -367,9 +367,9 @@
     return c;
   }
 
-  /** Den, kdy objednávka vznikla, podle zápisu v historii (i ze starší verze). Když tam není, zůstane prázdný. */
+  /** Den založení. Poptávka a servis ho mají v údajích, u objednávky je to den, kdy vznikla, podle zápisu v historii (i ze starší verze). Když tam není, zůstane prázdný. */
   const MADE = /^Objednávka .* vytvořená z poptávky| → Zakázka|^Nová zakázka/;
-  const madeOn = (c) => (isOrder(c) ? c.events.find((e) => e.kind !== 'poznamka' && MADE.test(e.text))?.at.slice(0, 10) ?? '' : '');
+  const madeOn = (c) => (isOrder(c) ? c.events.find((e) => e.kind !== 'poznamka' && MADE.test(e.text))?.at.slice(0, 10) ?? '' : c.receivedOn);
 
   /** Vyřešené reklamace záznamu: { text, on }. Čtou se z historie a z údajů starší verze, tam je den na konci textu. */
   const SOLVED = 'Reklamace vyřešená: ';

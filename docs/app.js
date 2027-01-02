@@ -403,10 +403,10 @@ function sorted(list, by) {
 /** Seznam záznamů. orders = objednávky s čísly faktur, jinak poptávky a servis. */
 function rows(cases, { orders = false, closed = false, head = null, words = [], selected = 0 } = {}) {
   const th = (k, label, cls) => h`<span class="${cls}">${(k && head?.(k, label)) || label}</span>`;
-  return h`<div class="rows ${orders ? 'orders' : 'inquiries'} ${closed ? 'closed' : ''}">${head ? h`<div class="row rh" data-list>${th('cislo', orders ? 'Číslo, založeno' : 'Číslo', 'r-no')}${th('zakaznik', 'Zákazník', 'r-who')}${th('', orders ? 'Produkty, dodavatel' : 'Produkty', 'r-what')}
+  return h`<div class="rows ${orders ? 'orders' : 'inquiries'} ${closed ? 'closed' : ''}">${head ? h`<div class="row rh" data-list>${th('cislo', 'Číslo, založeno', 'r-no')}${th('zakaznik', 'Zákazník', 'r-who')}${th('', orders ? 'Produkty, dodavatel' : 'Produkty', 'r-what')}
       ${orders ? h`${th('', 'Přijatá (FAP)', 'r-fap')}${th('', 'Vydaná (FAV)', 'r-fav')}` : ''}${th(closed ? 'vyrizeno' : 'termin', closed ? 'Vyřízeno' : 'Termín', 'r-when')}${th('stav', 'Stav', 'r-state')}${closed ? '' : th('', 'Další krok', 'r-go')}</div>` : ''}
     ${cases.map((c) => h`<div class="row ${c.cancelled ? 'off' : ''} ${c.id === selected ? 'sel' : ''}">
-      <span class="r-no"><b>${mark(CRM.numberOf(c), words)}</b>${CRM.madeOn(c) ? h`<small title="Objednávka založena ${fullDate(CRM.madeOn(c))}"><i>založeno </i>${fullDate(CRM.madeOn(c))}</small>` : ''}</span>
+      <span class="r-no"><b>${mark(CRM.numberOf(c), words)}</b>${CRM.madeOn(c) ? h`<small title="Založeno ${fullDate(CRM.madeOn(c))}"><i>založeno </i>${fullDate(CRM.madeOn(c))}</small>` : ''}</span>
       <span class="r-who"><a class="open" href="#/z/${c.id}" ${c.id === selected ? raw('aria-current="true"') : ''}>${mark(c.customer, words)}</a>${town(c) ? h`<small>${mark(town(c), words)}</small>` : ''}${c.section === 'servis' ? h`<span class="kindtag">${icon('servis')}Servis</span>` : ''}${depositTag(c)}${claimTag(c)}</span>
       <span class="r-what">${firstIcon(c)}<span>${mark(goods(c) || c.description, words)}</span>${c.users.length ? h`<span class="r-crew">${people(c).map(badge)}</span>` : ''}${CRM.isOrder(c) && c.suppliers.length ? h`<span class="r-sup" title="Objednáno od dodavatele">${supplierTags(c, words)}</span>` : ''}</span>
       ${orders ? h`<span class="r-fap">${CRM.isOrder(c) && !c.cancelled ? h`${fapInputs(c)}${ticked(c.steps.fap && !CRM.fapCount(c), 'bez čísla')}` : ''}</span><span class="r-fav">${CRM.isOrder(c) && !c.cancelled ? h`${favInput(c)}${ticked(c.steps.fav && !c.fav, 'bez čísla')}` : ''}</span>` : ''}
@@ -894,7 +894,7 @@ function pageForm(section, c, prefill = {}) {
       <h2>Realizace</h2>
       <div class="grid2">${field('Datum (nepovinné)', 'plannedOn', v.plannedOn, 'type="date"')}${field('Čas (nepovinné)', 'plannedTime', v.plannedTime, 'type="time"')}</div>
       ${crewField(v.users)}
-      <details ${c?.contact ? 'open' : ''}><summary>Další údaje</summary><div class="grid2">${field('Kontaktní osoba', 'contact', v.contact, 'maxlength="300"')}${field('Datum přijetí', 'receivedOn', v.receivedOn, 'type="date" required')}</div></details>
+      <details ${c?.contact ? 'open' : ''}><summary>Další údaje</summary><div class="grid2">${field('Kontaktní osoba', 'contact', v.contact, 'maxlength="300"')}${field(order ? 'Poptávka založena' : 'Datum založení', 'receivedOn', v.receivedOn, 'type="date" required')}</div></details>
       <div class="actions"><button class="btn primary">${c ? 'Uložit' : 'Založit'}</button><a class="btn" href="${c ? `#/z/${c.id}` : '#/poptavky'}">Zrušit</a></div>
     </form>`];
 }
@@ -1013,7 +1013,7 @@ function pageDetail(c) {
     : h`<button class="btn primary" data-next="${c.id}">${icon('check')}${next[1]}</button>${CRM.stage(c) === 'fap' && money ? h`<button class="btn" data-step="fav" data-row="${c.id}">Faktura vydaná</button>` : c.section === 'poptavka' ? makeOrder : ''}`);
   const planned = h`<dl class="info">${info('Datum', c.plannedOn && `${dayName(c.plannedOn)}${c.plannedTime ? ` v ${c.plannedTime}` : ''}${c.plannedHours ? `, ${hrs(c.plannedHours)}` : ''}${c.days > 1 ? `, ${c.days} ${c.days > 4 ? 'dní' : 'dny'}` : ''}`, 'nepovinné')}
       ${info('Montéři', c.users.length && h`<span class="crew">${people(c).map((u) => h`<span>${badge(u)}${u.name}</span>`)}</span>`, 'nikdo')}
-      ${order ? info('Založeno', CRM.madeOn(c) && fullDate(CRM.madeOn(c)), 'neznámé') : ''}${info(order ? 'Objednáno od' : 'Dodavatel', c.suppliers.length && h`<span class="r-sup">${supplierTags(c)}</span>`, 'nezadaný')}${order ? info('Montáž', c.mounted ? h`<span class="ck">${icon('check')}hotová</span>` : '', 'zatím ne') : ''}</dl>${clashNote(c)}
+      ${info('Založeno', CRM.madeOn(c) && fullDate(CRM.madeOn(c)), 'neznámé')}${info(order ? 'Objednáno od' : 'Dodavatel', c.suppliers.length && h`<span class="r-sup">${supplierTags(c)}</span>`, 'nezadaný')}${order ? info('Montáž', c.mounted ? h`<span class="ck">${icon('check')}hotová</span>` : '', 'zatím ne') : ''}</dl>${clashNote(c)}
       <div class="cardacts">${CRM.planDone(c) ? '' : h`<button class="btn small" data-plan="${c.id}">${icon('kalendar')}${c.plannedOn ? 'Změnit datum' : 'Přidat datum'}</button>`}${order && !c.cancelled && (c.mounted || CRM.stage(c) !== 'fap') ? h`<button class="btn small" data-do="montovano" data-row="${c.id}" data-on="${c.mounted ? '' : 1}">${c.mounted ? 'Ještě není hotová' : 'Montáž hotová'}</button>` : ''}</div>`;
   return [path, h`<header class="casehead"><div class="ch-top"><div>
       <p class="crumb">${mayOpen(path) ? h`<a href="${listHref(path)}">${PAGES[path][0]}</a>` : h`<a href="#/">Moje práce</a>`} / <b>${SECTIONS[c.section].one} ${CRM.numberOf(c)}</b>${order && c.inqNo ? ` z poptávky P${c.inqNo}` : ''}</p>
@@ -1023,7 +1023,7 @@ function pageDetail(c) {
     ${next ? h`<section class="nowbox" aria-label="Aktuální krok"><div><b>${now}</b>${why ? h`<small>${why}</small>` : ''}</div><div class="actions">${main}</div></section>` : ''}</header>
   <div class="detail"><aside>
     ${openCard(c, 'zakaznik', 'Zákazník', c.phone || c.address, h`<dl class="info">${info('Telefon', c.phone && h`<a href="${phoneLink(c)}">${c.phone}</a>`)}${info('Adresa', c.address && h`<a target="_blank" rel="noopener noreferrer" href="${mapLink(c)}">${c.address}</a>`)}
-      ${c.email ? info('E-mail', c.email) : ''}${c.contact ? info('Kontakt', c.contact) : ''}${info('Přijato', d(c.receivedOn))}</dl>
+      ${c.email ? info('E-mail', c.email) : ''}${c.contact ? info('Kontakt', c.contact) : ''}${order ? info('Poptávka', fullDate(c.receivedOn)) : ''}</dl>
       <div class="cardacts"><a class="btn small" data-card href="${customerHref(client.key)}" title="${others ? `Další záznamy zákazníka: ${others}` : 'Karta zákazníka'}">Karta zákazníka${others ? h`<small class="cnt">${others}</small>` : ''}</a></div>`)}
     ${openCard(c, 'realizace', 'Realizace', c.plannedOn ? d(c.plannedOn) : 'bez data', planned)}
   </aside><div>
