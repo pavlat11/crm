@@ -1180,30 +1180,45 @@ function listParts(path, f, selected = 0) {
     return h`<a href="${href(path, { ...f, raz: now === '↑' ? `-${k}` : k, str: '' })}" title="Seřadit">${l} ${now}</a>`;
   };
   const pick = (key, label, all, list) => h`<select name="${key}" aria-label="${label}" title="${label}" class="${f[key] ? 'set' : ''}"><option value="">${f[key] ? all : label}</option>${options(list, f[key])}</select>`;
+  const noFilter = href(path, { ...f, kat: '', kdo: '', dod: '', zal: '', rek: '', str: '' });
   const active = ['kat', 'kdo', 'dod', 'zal', 'rek'].filter((k) => f[k]);
   const [shown, pager] = paged(found, path, f);
+  // Panel vedle seznamu: všechny možnosti vypsané, jedno kliknutí zapne, druhé vypne.
+  const group = (key, label, list, hideEmpty = false) => {
+    const items = list.map(([v, l, pre = '']) => [String(v), l, pre, count({ [key]: String(v) })]).filter(([v, , , n]) => n || !hideEmpty || f[key] === v);
+    return items.length ? h`<section><h2>${label}</h2>${items.map(([v, l, pre, n]) => h`<a class="${n ? '' : 'zero'}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}<span>${l}</span><small>${n}</small></a>`)}</section>` : '';
+  };
+  const panel = () => h`<aside class="lside" aria-label="Filtry"><header><b>Filtry</b>${active.length ? h`<a class="link" href="${noFilter}">Zrušit</a>` : h`<button type="button" class="link" data-do="filtrpanel">Skrýt</button>`}</header>
+    ${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l]))}
+    ${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}
+    ${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}
+    ${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l]))}
+    ${group('rek', 'Reklamace', [['1', 'S reklamací']])}</aside>`;
   // Hledané může být i mezi vyřízenými.
   const aside = f.q && !closed && path !== 'vse' ? CRM.search(S, 'vyrizene', { q: f.q }).length : 0;
   return {
-    path, found, shown, pager, head, aside, orders, closed,
+    path, found, shown, pager, panel, head, aside, orders, closed,
     top: h`<div class="lhead"><h1>${path === 'vse' ? 'Hledání' : PAGES[path][0]} <small>${found.length}</small></h1>
       <form class="filters lfil" data-do="filtr" data-path="${path}" data-auto><input type="hidden" name="raz" value="${f.raz}"><input type="hidden" name="stav" value="${f.stav}">
         ${path === 'vse' ? h`<input type="hidden" name="q" value="${f.q}">` : h`<input type="search" name="q" value="${f.q}" placeholder="Hledat v seznamu" aria-label="Hledat v seznamu">`}
-        <div class="fbar" role="group" aria-label="Filtry">${active.length ? h`<a class="fclear" href="${href(path, { ...f, kat: '', kdo: '', dod: '', zal: '', rek: '', str: '' })}"><span aria-hidden="true">×</span>Zrušit filtry</a>` : ''}
+        <div class="fbar" role="group" aria-label="Filtry">${active.length ? h`<a class="fclear" href="${noFilter}"><span aria-hidden="true">×</span>Zrušit filtry</a>` : ''}
           ${pick('kat', 'Typ výrobku', 'Všechny', map(CATEGORIES, (k, l) => [k, `${l} (${count({ kat: k })})`]))}
           ${pick('kdo', 'Montér', 'Všichni montéři', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]))}
           ${pick('dod', 'Dodavatel', 'Všichni dodavatelé', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]))}
           ${pick('zal', 'Záloha', 'Se zálohou i bez', map(CRM.DEPOSITS, (k, [l]) => [k, `${l} (${count({ zal: k })})`]))}
-          ${pick('rek', 'Reklamace', 'S reklamací i bez', [['1', `S reklamací (${count({ rek: '1' })})`]])}</div></form></div>
+          ${pick('rek', 'Reklamace', 'S reklamací i bez', [['1', `S reklamací (${count({ rek: '1' })})`]])}${!selected && !listSide() ? h`<button type="button" class="link sideon" data-do="filtrpanel">Zobrazit panel</button>` : ''}</div></form></div>
     ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`)}</nav>`}`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };
 }
+/** Panel s filtry vedle seznamu. Skrytí se pamatuje, na užší obrazovce je místo něj řádek nad seznamem. */
+const listSideKey = 'crm-seznam-panel';
+const listSide = () => localStorage.getItem(listSideKey) !== '0';
 function pageList(path, f) {
   const x = listParts(path, f);
-  return [path, h`<div data-list>${x.top}</div>
+  return [path, h`<div data-list>${x.top}</div><div class="${listSide() ? 'lwrap' : ''}"><div class="lmain">
     ${x.shown.length ? rows(x.shown, { orders: x.orders, closed: x.closed, head: x.head, words: CRM.wordsOf(f.q) }) : x.empty}
-    ${x.aside ? h`<p class="other">Hledání odpovídá i něco vyřízeného: <a href="${href('vyrizene', { q: f.q })}">zobrazit ve Vyřízených (${x.aside})</a></p>` : ''}${x.pager}`, path === 'vse' ? f.q : ''];
+    ${x.aside ? h`<p class="other">Hledání odpovídá i něco vyřízeného: <a href="${href('vyrizene', { q: f.q })}">zobrazit ve Vyřízených (${x.aside})</a></p>` : ''}${x.pager}</div>${listSide() ? x.panel() : ''}</div>`, path === 'vse' ? f.q : ''];
 }
 
 /* Záznam vedle seznamu. Adresa patří záznamu, seznam si pamatuje beside i s filtrem a stránkou. */
@@ -1471,6 +1486,7 @@ const ACTIONS = {
     after = () => app.querySelector(`.calside [data-key="${key}"][data-value="${value}"]`)?.focus({ preventScroll: true });
   },
   pracepohled(el) { localStorage.setItem(workViewKey, el.dataset.view); },
+  filtrpanel() { localStorage.setItem(listSideKey, listSide() ? '0' : '1'); },
   kalpanel() { localStorage.setItem(calPanelKey, calPanel() ? 'ne' : 'ano'); after = () => app.querySelector('.calpanel')?.focus({ preventScroll: true }); },
   kalvyber(el, f) { localStorage.setItem(calFilterKey, JSON.stringify({ ...calFilter(), stav: text(f, 'stav') })); },
   kalzrusit() {
