@@ -311,7 +311,7 @@
   function setClaim(s, c, text) {
     const t = text.trim();
     if (t === c.claim) return;
-    log(s, c, !t ? `Reklamace vyřešená: ${c.claim}` : c.claim ? `Reklamace upravená: ${t}` : `Reklamace: ${t}`);
+    log(s, c, !t ? `${SOLVED}${c.claim}` : c.claim ? `Reklamace upravená: ${t}` : `Reklamace: ${t}`);
     c.claim = t;
   }
   function setCancelled(s, c, cancelled, reason = '') {
@@ -370,6 +370,15 @@
   /** Den, kdy objednávka vznikla, podle zápisu v historii (i ze starší verze). Když tam není, zůstane prázdný. */
   const MADE = /^Objednávka .* vytvořená z poptávky| → Zakázka|^Nová zakázka/;
   const madeOn = (c) => (isOrder(c) ? c.events.find((e) => e.kind !== 'poznamka' && MADE.test(e.text))?.at.slice(0, 10) ?? '' : '');
+
+  /** Vyřešené reklamace záznamu: { text, on }. Čtou se z historie a z údajů starší verze, tam je den na konci textu. */
+  const SOLVED = 'Reklamace vyřešená: ';
+  const UNDONE = 'Poslední krok vrácený zpět';
+  const solvedClaims = (c) => [
+    // Zápis, po kterém hned následuje vrácení kroku, neplatí. Historie jde od nejnovějšího.
+    ...c.events.filter((e) => e.kind !== 'poznamka').filter((e, i, all) => e.text.startsWith(SOLVED) && all[i - 1]?.text !== UNDONE).map((e) => ({ text: e.text.slice(SOLVED.length), on: e.at.slice(0, 10) })),
+    ...c.legacy.filter(([k]) => k === 'Vyřešená reklamace').map(([, text]) => ({ text, on: '' })),
+  ];
 
   /* ---------- Historie změn ---------- */
 
@@ -714,6 +723,7 @@
         if (at3 > 3) setFav(s, c, `2026${pad(n + 40, 4)}`);
       } else if (goal !== c.state) setState(s, c, goal, more.reason ?? '');
       if (more.deposit) c.deposit = more.deposit;
+      if (more.solved) { setClaim(s, c, more.solved); setClaim(s, c, ''); }
       if (more.claim) setClaim(s, c, more.claim);
       if (more.on) plan(s, c, { date: more.on, time: more.time ?? '', hours: more.hours ?? 0, users: more.users ?? (c.users.length ? c.users : crew.slice(0, 1)), days: more.days ?? 1 });
       if (more.note) log(s, c, more.note, 'poznamka');
@@ -744,7 +754,7 @@
     show('zakazka', 'objednano', G[1], 'Stavby Vzorek s.r.o.', 'Dva dodavatelé, každý má svou fakturu. K montáži půjde, až budou obě.', { also: ['venkovni', 'Předokenní roleta', '1100 × 1500 mm', '', 'Alupra'] });
     show('zakazka', 'hotovo', G[8], 'Kancelář Vzorov', 'Montér už má hotovo. Ze seznamu zmizí, až doplníte číslo faktury vydané.');
     show('zakazka', 'objednano', G[9], 'Dana Zálohová', 'Čeká se na zálohu. Kliknutím na štítek Záloha ji označíte jako zaplacenou.', { deposit: { size: kc(25000), paid: false } });
-    show('zakazka', 'fav', G[7], 'Filip Reklamující', 'Vyřízená objednávka s reklamací. Najdete ji ve Vyřízených pod S reklamací a na Přehledu, dokud reklamaci nevyřešíte.', { claim: 'Spodní lišta je zkřivená, dodavatel pošle novou.' });
+    show('zakazka', 'fav', G[7], 'Filip Reklamující', 'Vyřízená objednávka s reklamací. Najdete ji ve Vyřízených pod S reklamací a na Přehledu, dokud reklamaci nevyřešíte.', { claim: 'Spodní lišta je zkřivená, dodavatel pošle novou.', solved: 'Chyběl ovladač, dodavatel ho doposlal.' });
     show('servis', 'nevyrizeno', V[0], 'Robert Cvičný', 'Servis má jen Nevyřízeno a Vyřízeno.', { note: 'Volat až po 15. hodině.' });
     if (crew.length > 4) s.absences.push({ id: newId(s), user: crew[4], kind: 'dovolena', from: today(5), to: today(9) });
     return pictures;
@@ -753,7 +763,7 @@
   const api = {
     SECTIONS, CATEGORIES, STEPS, NAMES, AWAY, LOST, KINDS, WORK, LISTS, DEPOSITS, UserError,
     today, addDays, addMonths, monday, workday, d, kc, fold, emptyState, upgrade, newId, numberOf, nextInquiry, nextOrder, renumber, setSeries, isOrder, fromHormann, depositSize, depositText, fapKeys, fapCount, hasFap, hasFav, stepDone, isOpen, isActive, toMount, stage, status,
-    setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, madeOn, productName, goods, logShared, audit, history, wordsOf,
+    setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, madeOn, solvedClaims, UNDONE, productName, goods, logShared, audit, history, wordsOf,
     kindOf, planDone, visits, allVisits, plan, openJobsOf, isAdmin, SEES, installerSees, sees, canSee, needAdmin, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, texts, search, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;

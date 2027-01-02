@@ -597,3 +597,5 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 /* Číslo je výrazné */
 .row:not(.rh) .r-no{color:var(--ink)}.row:not(.rh) .r-no b{font-size:18px;font-weight:750;letter-spacing:-.01em;line-height:1.2}.pl .row:not(.rh) .r-no b{font-size:16px}
 @media(max-width:820px){.rows:not(.pl *)>.row .r-no b{padding:2px 10px;background:#e2e6eb}}
+.solved{color:var(--soft);font-size:14px}.solved>.hh{min-height:42px;font-size:14.5px!important;color:var(--soft)}.solved .text{margin:0 0 7px;line-height:1.45}.solved a{color:inherit;font-weight:600}.solved small{white-space:nowrap}
+@container(min-width:760.1px) and (max-width:900px){.history .row{grid-template-columns:86px minmax(0,1fr) minmax(0,1.5fr) 80px 110px 118px;gap:0 10px}}

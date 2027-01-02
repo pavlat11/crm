@@ -291,3 +291,16 @@ test('den založení objednávky z historie, neznámý zůstane prázdný', () =
   c.events = [];
   eq(M.madeOn(c), '');
 });
+
+test('vyřešené reklamace zůstanou dohledatelné', () => {
+  const s = M.emptyState();
+  const c = order(s);
+  M.setClaim(s, c, 'Zkřivená lišta');
+  eq(M.solvedClaims(c), []);
+  M.setClaim(s, c, '');
+  M.log(s, c, M.UNDONE);
+  eq(M.solvedClaims(c), []);
+  c.events.shift();
+  c.legacy.push(['Vyřešená reklamace', 'Jiný odstín, vyřešeno 1. 5.']);
+  eq(M.solvedClaims(c), [{ text: 'Zkřivená lišta', on: M.today() }, { text: 'Jiný odstín, vyřešeno 1. 5.', on: '' }]);
+});

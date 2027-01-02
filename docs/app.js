@@ -1184,6 +1184,7 @@ function pageCustomer(key) {
   const installed = x.cases.filter((c) => CRM.isOrder(c) && !c.cancelled && (c.mounted || CRM.hasFav(c))).flatMap((c) => c.items.map((it) => [it, c]));
   const notes = x.cases.flatMap((c) => notesOf(c).map((e) => [e, c])).sort((a, b) => b[0].at.localeCompare(a[0].at));
   const claims = x.cases.filter((c) => c.claim);
+  const solved = x.cases.flatMap((c) => CRM.solvedClaims(c).map((y) => ({ ...y, c }))).sort((a, b) => b.on.localeCompare(a.on));
   const info = (label, value) => (value ? h`<div><dt>${label}</dt><dd>${value}</dd></div>` : '');
   return ['zakaznici', h`<header class="casehead"><div class="ch-top"><div><p class="crumb"><a href="${listHref('zakaznici')}">Zákazníci</a></p><h1>${x.customer}</h1></div>
       <div class="actions"><button class="btn primary" data-open="proneho">${icon('plus')}Nový záznam</button><button class="btn" data-open="kontakt">Upravit kontakt</button></div></div></header>
@@ -1193,6 +1194,7 @@ function pageCustomer(key) {
     <div class="detail"><aside><section class="card hc">${headed('zakaznici', 'Kontakt')}<dl class="info">${info('Telefon', x.phone && h`<a href="${phoneLink(x)}">${x.phone}</a>`)}${info('E-mail', x.email && x.email)}${info('Kontakt', x.contact)}
         ${[...new Set(x.cases.map((c) => c.address).filter(Boolean))].map((a) => info('Adresa', h`<a target="_blank" rel="noopener noreferrer" href="${mapLink({ address: a })}">${a}</a>`))}</dl></section></aside>
     <div>${claims.length ? h`<section class="card hc hot">${headed('reklamace', 'Reklamace')}${claims.map((c) => h`<p class="text"><a href="#/z/${c.id}">${CRM.numberOf(c)}</a> ${c.claim}</p>`)}</section>` : ''}
+      ${solved.length ? h`<section class="card hc solved">${headed('reklamace', 'Vyřešené reklamace')}${solved.map((y) => h`<p class="text"><a href="#/z/${y.c.id}">${CRM.numberOf(y.c)}</a> ${y.text}${y.on ? h` <small>vyřešeno ${fullDate(y.on)}</small>` : ''}</p>`)}</section>` : ''}
       <section class="history">${rows(x.cases)}</section>
       ${installed.length ? h`<section class="card hc">${headed('balik', 'Co má namontováno')}<ul class="parts">${installed.map(([it, c]) => h`<li><span><b>${CRM.productName(it)}</b><small class="text">${[it.note, it.note2].filter(Boolean).join('\n')}</small></span><a href="#/z/${c.id}">${CRM.numberOf(c)}</a></li>`)}</ul></section>` : ''}
       ${notes.length ? h`<section class="card hc">${headed('historie', 'Poznámky')}<ul class="events">${notes.map(([e, c]) => h`<li><p class="text">${e.text}</p><small>${d(e.at)}, <a href="#/z/${c.id}">${CRM.numberOf(c)}</a></small></li>`)}</ul></section>` : ''}</div></div>`];
@@ -1645,7 +1647,7 @@ const ACTIONS = {
       const x = CRM.find(s, undo.id);
       const { events, photos } = x;
       Object.assign(x, structuredClone(undo.before), { events, photos });
-      CRM.log(s, x, 'Poslední krok vrácený zpět');
+      CRM.log(s, x, CRM.UNDONE);
       CRM.renumber(s, x);
       return x;
     });
