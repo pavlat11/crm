@@ -217,7 +217,7 @@ function oldState() {
   const s = M.emptyState();
   const [x, y] = [supplier(s, 'Climax'), supplier(s, 'Trido')];
   const buy = (sup, orderedOn, invoiceNo = '') => ({ id: 1, supplier: sup, orderedOn, invoiceNo, invoiceOn: '', note: '' });
-  return [{ ...s, version: 1, lastId: 100, settings: { hours: 1, mails: {}, signature: 'X', last: {} }, cases: [
+  return [{ ...s, version: 1, lastId: 100, settings: { hours: 1, mails: {}, signature: 'X', last: {}, deposit: 50 }, cases: [
     base(51, 'zakazka', 2026, 509, { steps: { zamereno: '2026-06-02', objednano: '2026-06-03' }, purchases: [buy(x, '2026-06-03', 'A1'), buy(y, '2026-06-03')], deposit: { amount: null, percent: 50 }, price: 10000, items: [{ id: 60, category: 'vrata', name: 'Vrata', qty: 2, width: '2500', height: '2100', place: 'garáž', note: 'pohon vlevo', supplier: x }] }),
     base(52, 'zakazka', 2026, 510, { steps: { zamereno: '2026-07-02', objednano: '2026-07-03', fap: '2026-07-04', montaz: '2026-07-20', fav: '2026-07-21', zaplaceno: '2026-07-22' }, purchases: [buy(x, '2026-07-03', 'A2')], invoiceNo: 'V9', complaints: [{ id: 1, name: 'Vrata', text: 'skřípe', supplier: x }] }),
     base(53, 'zakazka', 2026, 511),
@@ -237,6 +237,7 @@ test('data ze starší verze se převedou a nic se neztratí', () => {
   eq([a.suppliers, a.fap, M.stage(a)], [[x, y], { [x]: 'A1' }, 'objednano']);
   eq([a.items[0].note, a.items[0].note2], ['2 ks, 2500 × 2100 mm, garáž', 'pohon vlevo']);
   eq([a.deposit.size.replace(/\s/g, ' '), a.deposit.paid], ['50 % (5 000 Kč)', false]);
+  eq(s.settings, { hours: 1, deposit: '50 %' });
   eq([M.stage(b), b.fav, b.claim, M.isActive(b)], ['fav', 'V9', 'Vrata: skřípe', true]);
   eq([c.section, c.state], ['poptavka', 'zamerit']);
   eq([h.section, h.hormann], ['zakazka', true]);

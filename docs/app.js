@@ -821,7 +821,7 @@ function pageHistory(q) {
 const supplierPick = (chosen) => h`<fieldset class="pick"><legend>Dodavatel</legend><div class="people sups">${S.suppliers.filter((x) => x.active || chosen.includes(x.id)).sort(byName).map((x) => h`<label><input type="checkbox" name="suppliers" value="${x.id}" ${chosen.includes(x.id) ? 'checked' : ''}><span>${x.name}</span></label>`)}</div>
   <input name="supplierNew" maxlength="80" placeholder="Jiný dodavatel, napište název" aria-label="Jiný dodavatel"></fieldset>`;
 const depositFields = (x) => h`<div class="needdep"><label class="tickbox"><input type="checkbox" name="deposit" value="1" ${x ? 'checked' : ''}> Potřeba záloha</label>
-  <div class="depsum"><input name="size" value="${x?.size}" maxlength="40" placeholder="výše, třeba 20 000 nebo 50 %" aria-label="Výše zálohy"><label class="tickbox"><input type="checkbox" name="paid" value="1" ${x?.paid ? 'checked' : ''}> Zaplacená</label></div></div>`;
+  <div class="depsum"><input name="size" value="${x ? x.size : S.settings.deposit}" maxlength="40" placeholder="výše, třeba 20 000 nebo 50 %" aria-label="Výše zálohy"><label class="tickbox"><input type="checkbox" name="paid" value="1" ${x?.paid ? 'checked' : ''}> Zaplacená</label></div></div>`;
 const depositFrom = (f) => (f.has('deposit') ? { size: CRM.depositSize(f.get('size')), paid: f.has('paid') } : null);
 
 function pageForm(section, c, prefill = {}) {
@@ -1032,7 +1032,7 @@ function openDeposit(id) {
   const c = CRM.find(S, id);
   const x = c.deposit;
   const radio = (v, label) => h`<label><input type="radio" name="paid" value="${v}" ${Boolean(v) === Boolean(x?.paid) ? 'checked' : ''}><span>${label}</span></label>`;
-  popup(h`<dialog id="okno"><form data-do="zalohau" data-row="${id}"><h2>Záloha</h2>${nameLine(c)}${field('Jak velká má být', 'size', x?.size, 'maxlength="40" autocomplete="off" placeholder="třeba 20 000 nebo 50 %"')}
+  popup(h`<dialog id="okno"><form data-do="zalohau" data-row="${id}"><h2>Záloha</h2>${nameLine(c)}${field('Jak velká má být', 'size', x ? x.size : S.settings.deposit, 'maxlength="40" autocomplete="off" placeholder="třeba 20 000 nebo 50 %"')}
     <fieldset class="pick"><legend>Stav</legend><div class="cats two2">${radio('', 'Nezaplacená')}${radio('1', 'Zaplacená')}</div></fieldset>
     <div class="actions"><button class="btn primary">Uložit</button>${x ? h`<button class="btn danger" name="off" value="1">Zálohu zrušit</button>` : ''}${closeBtn}</div></form></dialog>`, 'okno');
 }
@@ -1256,6 +1256,7 @@ function pageSettings() {
       ${S.suppliers.filter((s) => !s.gone).sort(byName).map((s) => h`<div class="line ${s.active ? '' : 'off'}"><div><b>${s.name}</b><small>${[s.phone, s.email, s.note, !s.active && 'skrytý'].filter(Boolean).join(', ')}</small></div><span class="lineacts"><button class="link" data-open="dodavatel-${s.id}">Upravit</button><button class="link danger" data-do="dodavatelpryc" data-row="${s.id}" data-confirm="Smazat dodavatele ${s.name}? U záznamů, kde už je vybraný, zůstane.">Smazat</button></span></div>${supDlg(s)}`)}${supDlg()}</section>
   </div><div>
     <section class="card"><h2>Kalendář</h2><form data-do="delka" data-auto><label class="f"><span>Obvyklá délka jedné práce, podle ní se hlídají kolize</span><select name="hours">${options([0.5, 1, 1.5, 2, 3, 4].map((n) => [n, `${String(n).replace('.', ',')} h`]), S.settings.hours)}</select></label></form></section>
+    <section class="card"><h2>Záloha</h2><form data-do="obvyklazaloha" class="depform">${field('Obvyklá výše zálohy, předvyplní se u každé nové', 'size', S.settings.deposit, 'maxlength="40" autocomplete="off" placeholder="třeba 50 % nebo 20 000"')}<button class="btn">Uložit</button></form></section>
     <section class="card"><h2>Data v tomto prohlížeči</h2><p>Smazáním dat prohlížeče o záznamy přijdete. Do souboru si je můžete uložit nebo přenést na jiné zařízení.</p>
       <div class="actions"><button class="btn" data-do="zaloha">Uložit do souboru</button><button class="btn" data-do="vybrat">Načíst ze souboru</button><button class="btn danger" data-do="vymazat" data-confirm="Opravdu smazat všechny záznamy, fotky i nastavení? Nejde to vrátit.">Smazat vše</button></div>
       <input type="file" id="soubor" accept=".json,application/json" hidden>
@@ -1681,6 +1682,10 @@ const ACTIONS = {
     pendingFlash = 'Uloženo.';
     go(customerHref(customerOf(CRM.find(S, first)).key));
     return null;
+  },
+  async obvyklazaloha(el, f) {
+    await change((s) => { s.settings.deposit = CRM.depositSize(f.get('size')); });
+    return S.settings.deposit ? `Uloženo. Nové zálohy budou mít předvyplněno ${S.settings.deposit}.` : 'Uloženo. Výše zálohy se předvyplňovat nebude.';
   },
   async delka(el, f) { await change((s) => { s.settings.hours = Number(f.get('hours')) || 1; }); return 'Uloženo.'; },
 

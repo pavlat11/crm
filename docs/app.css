@@ -530,3 +530,4 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .r-when small{display:block;line-height:1.25}.rows:not(.pl *) .r-go{justify-self:stretch}.r-go .btn{width:100%;padding-inline:8px}.rh .r-go{text-align:left}
 @container(max-width:760px){.r-when small{display:inline}.rows .row .r-go{flex:none;justify-self:auto}.r-go .btn{width:auto;padding-inline:12px}}
 .lineacts{display:flex;gap:16px;margin-left:auto}.link.danger{color:var(--bad)}
+.depform{display:flex;align-items:flex-end;gap:10px}.depform .f{flex:1;min-width:0;margin:0}

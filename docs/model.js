@@ -60,7 +60,7 @@
     plannedOn: '', plannedTime: '', plannedHours: 0, days: 1, past: [], users: [], items: [], photos: [], events: [], legacy: [], cancelled: false, closeReason: '', closedOn: '', deleted: false, hormann: false, year: 0, no: 0, inqNo: 0 };
 
   function emptyState() {
-    const s = { version: 2, lastId: 0, me: 0, settings: { hours: 1 }, users: [], suppliers: [], cases: [], absences: [], events: [], eventNo: 0 };
+    const s = { version: 2, lastId: 0, me: 0, settings: { hours: 1, deposit: '' }, users: [], suppliers: [], cases: [], absences: [], events: [], eventNo: 0 };
     const people = [['Patrik', 'P', '#3d5a80', false], ['Montér A', 'A', '#8a5a00', true], ['Montér B', 'B', '#c2410c', true],
       ['Montér G', 'G', '#b0307a', true], ['Montér M', 'M', '#2f7d32', true], ['Montér V', 'V', '#1f6fa8', true]];
     for (const [name, mark, color, installer] of people) s.users.push({ id: newId(s), name, mark, color, installer, active: true });
@@ -167,7 +167,7 @@
     order.filter((c) => c.hadInquiry).forEach((c, i) => { c.inqNo = i + 1; });
     order.filter((c) => c.section === 'zakazka' && !c.hormann).forEach((c, i) => { c.no = i + 1; });
     s.cases.forEach((c) => { delete c.hadInquiry; });
-    s.settings = { hours: s.settings.hours || 1 };
+    s.settings = { hours: s.settings.hours || 1, deposit: s.settings.deposit ? `${s.settings.deposit} %` : '' };
     s.absences ??= [];
     s.events ??= [];
     for (const k of ['invoicesLinked', 'ordersLinked', 'visitsLinked', 'serviceSimple', 'samplesClean', 'claimsLinked']) delete s[k];
@@ -442,6 +442,7 @@
     }
     const [m, n] = [old.settings, s.settings];
     if (m.hours !== n.hours) logShared(s, 'Nastavení: kalendář', [['Obvyklá délka práce', `${m.hours} h`, `${n.hours} h`]]);
+    if ((m.deposit ?? '') !== (n.deposit ?? '')) logShared(s, 'Nastavení: obvyklá záloha', [['Výše', m.deposit || NO, n.deposit || NO]]);
     if (old.me !== s.me) logShared(s, `S CRM teď pracuje ${s.users.find((u) => u.id === s.me)?.name}`);
   }
   const wordsOf = (q) => fold(q).split(/\s+/).filter(Boolean);
