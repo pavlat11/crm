@@ -468,7 +468,7 @@ dialog.menu{padding:0 8px 8px;width:min(380px,calc(100vw - 24px))}.menu header{d
 /* Seznamy: řádek s čísly faktur a štítky. V úzkém sloupci a na mobilu jsou z řádků kartičky. */
 .rows{container-type:inline-size;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
 .row{position:relative;display:grid;grid-template-columns:70px minmax(0,1.5fr) minmax(0,1.3fr) 100px 140px 128px;gap:0 14px;align-items:center;min-height:54px;padding:7px 16px;border-top:1px solid var(--line)}
-.orders .row{grid-template-columns:72px minmax(0,1.1fr) minmax(0,1.1fr) 116px 116px 94px 122px 132px}.closed .row{grid-template-columns:72px minmax(0,1.5fr) minmax(0,1.3fr) 104px 170px}.closed.orders .row{grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 140px 140px 96px 120px}
+.orders .row{grid-template-columns:86px minmax(0,1.1fr) minmax(0,1.1fr) 116px 116px 94px 122px 132px}.closed .row{grid-template-columns:72px minmax(0,1.5fr) minmax(0,1.3fr) 104px 170px}.closed.orders .row{grid-template-columns:86px minmax(0,1.4fr) minmax(0,1fr) 140px 140px 96px 120px}
 .row:first-child{border-top:0}.row:not(.rh):hover{background:var(--hover)}.row.sel,.row.sel:hover{background:#eceef1;box-shadow:inset 4px 0 var(--accent)}.row.off{opacity:.65}
 .rh{min-height:38px;padding-block:4px;background:var(--bg);border-radius:var(--r) var(--r) 0 0;font-size:13px;font-weight:600;color:var(--soft)}.rh a{color:inherit;text-decoration:none}.rh a:hover{color:var(--ink);text-decoration:underline}
 .r-no{font-weight:700;white-space:nowrap}.rh .r-no{font-weight:600}
@@ -488,7 +488,7 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .bill{display:block;position:relative}.bill>span{display:none}.bill input{min-height:36px;padding:5px 9px;font-size:14px;border-radius:7px;text-overflow:ellipsis}.bill.has input{border-color:transparent;background:#eef7f3;font-weight:650;color:var(--ok)}.bill.has input:focus{background:#fff;border-color:var(--edge);color:var(--ink)}
 .noid{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--ok);font-weight:600}.noid .i{width:14px;height:14px;stroke-width:3}
 .bills2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}.bills2>div{display:grid;gap:8px;align-content:start}.bills2 h3{font-size:14px}.bills2 .bill{display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:10px;align-items:center}.bills2 .bill>span{display:block;color:var(--soft);font-size:14px}.bills2+.hint{margin:10px 0 0;font-size:13.5px}
-@container(max-width:1020px){.orders .row{grid-template-columns:66px minmax(0,1.3fr) 118px 118px 122px 136px}.orders:not(.closed) :is(.r-what,.r-when){display:none}.closed.orders .row{grid-template-columns:72px minmax(0,1.4fr) 130px 130px 96px 110px}.closed .r-what{display:none}.closed:not(.orders) .row{grid-template-columns:72px minmax(0,1.5fr) 96px 150px}}
+@container(max-width:1020px){.orders .row{grid-template-columns:86px minmax(0,1.3fr) 118px 118px 122px 136px}.orders:not(.closed) :is(.r-what,.r-when){display:none}.closed.orders .row{grid-template-columns:86px minmax(0,1.4fr) 130px 130px 96px 110px}.closed .r-what{display:none}.closed:not(.orders) .row{grid-template-columns:72px minmax(0,1.5fr) 96px 150px}}
 @container(max-width:760px){.rows .row.rh{display:none}.rh+.row{border-top:0}.rows .row{display:flex;flex-wrap:wrap;gap:5px 12px;padding:11px 14px}
 .row .r-who{order:1;flex:1 1 60%}.row .r-no{order:2;color:var(--soft);font-size:13.5px}.rows .row .r-what{display:flex;order:3;flex:1 1 100%;font-size:14px}.row .r-state{order:4;flex:1 1 auto}.row .r-when{order:5;font-size:14px;color:var(--soft)}.rows.orders .row .r-when{display:block}.row .r-go{order:6}.row :is(.r-fap,.r-fav){order:7;flex:1 1 40%}.row :is(.r-fap,.r-fav):empty{display:none}.row .found{order:8;flex:1 1 100%}
 .row .bill,.r-fap:has(.bill+.bill) .bill{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center}.row .bill>span{display:block!important;font-size:12.5px;font-weight:650;color:var(--soft)}}
@@ -572,7 +572,7 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 @media(max-width:820px){.lhead{gap:10px}.lfil input[type=search]{flex:1 1 0;width:0;min-width:0}.lhead h1{flex:1 0 100%}.fmore,.fclear{min-height:42px}.fgroups{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.f-kat>b,.f-kdo>b{display:none}.f-kat>div{grid-template-columns:1fr 1fr}.fgroup a{padding-inline:10px;gap:7px;font-size:14px}.f-kdo>div{flex-wrap:nowrap;margin-inline:-12px;padding-inline:12px;overflow-x:auto;scrollbar-width:none}.f-kdo a[aria-current]{order:-1}}
 .lfil input[type=search]{order:0}@container(max-width:760px){.rows .row .r-go{margin-left:auto}}
 @container(min-width:760.1px) and (max-width:1020px){.orders:not(.closed) .row:not(.rh) .r-what{display:flex;grid-column:2;grid-row:2;margin-top:3px;font-size:14px}.orders:not(.closed) .row:not(.rh)>:not(.r-what,.found,.r-who){grid-row:1/span 2}}
-@container(min-width:760.1px) and (max-width:900px){.orders:not(.closed) .row{grid-template-columns:44px minmax(0,1fr) 98px 98px 112px 132px;gap:0 10px}}
+@container(min-width:760.1px) and (max-width:900px){.orders:not(.closed) .row{grid-template-columns:76px minmax(0,1fr) 98px 98px 112px 132px;gap:0 10px}}
 @container(min-width:760.1px) and (max-width:1020px){.orders:not(.closed) .row:not(.rh):has(.r-when small)>.r-when{display:block;grid-column:5;grid-row:2;align-self:start;font-size:13.5px;color:var(--soft)}.orders:not(.closed) .row:not(.rh) .r-when small{display:inline}.orders:not(.closed) .row:not(.rh):has(.r-when small)>.r-state{grid-row:1;align-self:end}}
 @container(min-width:760.1px) and (max-width:900px){.orders .r-when{white-space:normal}}
 .fclear em{margin-left:-2px;font-style:normal}@media(max-width:820px){.fclear em{display:none}}
@@ -588,3 +588,8 @@ button.rek{border:0;cursor:pointer;font-family:inherit}
 .pager em{font-style:normal}.pager nav>*{display:flex;justify-content:center;align-items:center;gap:6px}.pager .pgstep,.pager .pgoff{padding-inline:12px}.pl .pager em{display:none}.pl .pager nav{flex-wrap:wrap}
 @media(max-width:480px){.pager em{display:none}}
 @media(max-width:480px){.pager nav>*{flex:1 1 0;min-width:0;max-width:46px;padding-inline:0}.pager .pgstep,.pager .pgoff{padding-inline:0}}
+/* Objednávka: kdy založena (u čísla) a od koho (pod produktem) */
+.row .r-no b{font-weight:inherit}.row .r-no small{display:block;margin-top:2px;font-size:12.5px;font-weight:500;color:var(--soft)}.r-no small i{display:none;font-style:normal}.rh .r-no{white-space:normal;line-height:1.25}
+.r-what:has(.r-sup){flex-wrap:wrap;row-gap:1px}.r-what:has(.r-sup)>span:first-of-type{flex:1 1 0;min-width:0}.r-sup{order:3;flex:1 0 100%;padding-left:26px;font-size:13.5px;color:var(--soft)}
+.pl :is(.r-sup,.r-no small){display:none}
+@media(max-width:820px){.rows:not(.pl *)>.row .r-no{padding:0;background:none;text-align:right}.rows:not(.pl *)>.row .r-no b{display:inline-block;padding:1px 8px;border-radius:7px;background:#eceef1;color:var(--ink)}.r-no small i{display:inline}}

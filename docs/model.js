@@ -367,6 +367,10 @@
     return c;
   }
 
+  /** Den, kdy objednávka vznikla, podle zápisu v historii (i ze starší verze). Když tam není, zůstane prázdný. */
+  const MADE = /^Objednávka .* vytvořená z poptávky| → Zakázka|^Nová zakázka/;
+  const madeOn = (c) => (isOrder(c) ? c.events.find((e) => e.kind !== 'poznamka' && MADE.test(e.text))?.at.slice(0, 10) ?? '' : '');
+
   /* ---------- Historie změn ---------- */
 
   const NO = '–';
@@ -619,7 +623,7 @@
     return [
       ['Číslo', [numberOf(c), isOrder(c) && c.inqNo ? `P${c.inqNo}` : ''].filter(Boolean).join(' ')],
       ['Zákazník', c.customer], ['Kontaktní osoba', c.contact], ['Telefon', c.phone], ['E-mail', c.email], ['Adresa', c.address],
-      ['Požadavek', c.description], ['Druh', SECTIONS[c.section].one], ['Stav', status(c)[0]], ['Faktura vydaná', c.fav], ['Důvod', c.closeReason], ['Termín', c.plannedOn && d(c.plannedOn)],
+      ['Požadavek', c.description], ['Druh', SECTIONS[c.section].one], ['Stav', status(c)[0]], ['Faktura vydaná', c.fav], ['Důvod', c.closeReason], ['Termín', c.plannedOn && d(c.plannedOn)], ['Založeno', madeOn(c) && d(madeOn(c))],
       ['Reklamace', c.claim && `Reklamace: ${c.claim}`], ['Záloha', c.deposit && `Záloha ${depositText(c.deposit)}`],
       ...c.users.map((id) => ['Montér', s.users.find((x) => x.id === id)?.name]), ...c.suppliers.map((id) => ['Dodavatel', sup(id)]),
       ...Object.entries(c.fap).map(([, no]) => ['Faktura přijatá', no]),
@@ -749,7 +753,7 @@
   const api = {
     SECTIONS, CATEGORIES, STEPS, NAMES, AWAY, LOST, KINDS, WORK, LISTS, DEPOSITS, UserError,
     today, addDays, addMonths, monday, workday, d, kc, fold, emptyState, upgrade, newId, numberOf, nextInquiry, nextOrder, renumber, setSeries, isOrder, fromHormann, depositSize, depositText, fapKeys, fapCount, hasFap, hasFav, stepDone, isOpen, isActive, toMount, stage, status,
-    setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, productName, goods, logShared, audit, history, wordsOf,
+    setState, setStep, setFap, setFav, setMounted, setSuppliers, setDeposit, setClaim, setCancelled, find, log, saveCase, toOrder, madeOn, productName, goods, logShared, audit, history, wordsOf,
     kindOf, planDone, visits, allVisits, plan, openJobsOf, isAdmin, SEES, installerSees, sees, canSee, needAdmin, removeUser, restoreUser, awayOn, awayCrew, clashes, needsPlan, town, place, nearby, work, customers, texts, search, addSamples,
   };
   if (typeof module !== 'undefined') module.exports = api;

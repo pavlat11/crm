@@ -279,3 +279,15 @@ test('role: montér vidí jen zapnuté, aspoň jeden správce zůstane', () => {
   s.me = a.id;
   throws(() => M.removeUser(s, boss.id), M.UserError);
 });
+
+test('den založení objednávky z historie, neznámý zůstane prázdný', () => {
+  const s = M.emptyState();
+  const c = order(s);
+  M.log(s, c, 'Nová zakázka od souseda', 'poznamka');
+  eq(M.madeOn(c), M.today());
+  eq(M.madeOn(make(s, 'poptavka')), '');
+  c.events = [{ kind: 'zmena', text: 'P26-004 → Zakázka 508', at: '2026-05-04 10:00' }, { kind: 'zmena', text: 'Nová poptávka', at: '2026-05-01 10:00' }];
+  eq(M.madeOn(c), '2026-05-04');
+  c.events = [];
+  eq(M.madeOn(c), '');
+});
