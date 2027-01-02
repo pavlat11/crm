@@ -1179,8 +1179,8 @@ function listParts(path, f, selected = 0) {
     const now = by === k ? '↑' : by === `-${k}` ? '↓' : '';
     return h`<a href="${href(path, { ...f, raz: now === '↑' ? `-${k}` : k, str: '' })}" title="Seřadit">${l} ${now}</a>`;
   };
-  const pick = (key, label, all, list) => h`<label class="f"><span>${label}</span><select name="${key}" class="${f[key] ? 'set' : ''}"><option value="">${all}</option>${options(list, f[key])}</select></label>`;
-  const active = [CATEGORIES[f.kat] && [CATEGORIES[f.kat], 'kat'], f.kdo && [S.users.find((u) => u.id === Number(f.kdo))?.name, 'kdo'], f.dod && [supplierName(Number(f.dod)), 'dod'], CRM.DEPOSITS[f.zal] && [CRM.DEPOSITS[f.zal][0], 'zal'], f.rek && ['S reklamací', 'rek']].filter(Boolean);
+  const pick = (key, label, all, list) => h`<select name="${key}" aria-label="${label}" title="${label}" class="${f[key] ? 'set' : ''}"><option value="">${f[key] ? all : label}</option>${options(list, f[key])}</select>`;
+  const active = ['kat', 'kdo', 'dod', 'zal', 'rek'].filter((k) => f[k]);
   const [shown, pager] = paged(found, path, f);
   // Hledané může být i mezi vyřízenými.
   const aside = f.q && !closed && path !== 'vse' ? CRM.search(S, 'vyrizene', { q: f.q }).length : 0;
@@ -1189,14 +1189,13 @@ function listParts(path, f, selected = 0) {
     top: h`<div class="lhead"><h1>${path === 'vse' ? 'Hledání' : PAGES[path][0]} <small>${found.length}</small></h1>
       <form class="filters lfil" data-do="filtr" data-path="${path}" data-auto><input type="hidden" name="raz" value="${f.raz}"><input type="hidden" name="stav" value="${f.stav}">
         ${path === 'vse' ? h`<input type="hidden" name="q" value="${f.q}">` : h`<input type="search" name="q" value="${f.q}" placeholder="Hledat v seznamu" aria-label="Hledat v seznamu">`}
-        <details class="fpanel"><summary class="btn small">${icon('filtr')}Filtry${active.length ? h` <b>${active.length}</b>` : ''}</summary><div>
+        <div class="fbar" role="group" aria-label="Filtry">${active.length ? h`<a class="fclear" href="${href(path, { ...f, kat: '', kdo: '', dod: '', zal: '', rek: '', str: '' })}"><span aria-hidden="true">×</span>Zrušit filtry</a>` : ''}
           ${pick('kat', 'Typ výrobku', 'Všechny', map(CATEGORIES, (k, l) => [k, `${l} (${count({ kat: k })})`]))}
           ${pick('kdo', 'Montér', 'Všichni montéři', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name]))}
           ${pick('dod', 'Dodavatel', 'Všichni dodavatelé', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]))}
           ${pick('zal', 'Záloha', 'Se zálohou i bez', map(CRM.DEPOSITS, (k, [l]) => [k, `${l} (${count({ zal: k })})`]))}
-          ${pick('rek', 'Reklamace', 'S reklamací i bez', [['1', `S reklamací (${count({ rek: '1' })})`]])}</div></details></form></div>
-    ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`)}</nav>`}
-    ${active.length ? h`<div class="onfil">${active.map(([label, key]) => h`<a href="${href(path, { ...f, [key]: '', str: '' })}" title="Zrušit filtr">${label}<span aria-hidden="true">×</span></a>`)}<a class="link" href="${href(path, { raz: f.raz })}">Zrušit vše</a></div>` : ''}`,
+          ${pick('rek', 'Reklamace', 'S reklamací i bez', [['1', `S reklamací (${count({ rek: '1' })})`]])}</div></form></div>
+    ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${label} <small>${count({ stav: k })}</small></a>`)}</nav>`}`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };
 }
@@ -1322,8 +1321,6 @@ function render() {
   const sideTop = app.querySelector('.calside')?.scrollTop;
   const same = shownHash === location.hash;
   const scrolls = ['.pl', '.pr'].map((x) => app.querySelector(x)?.scrollTop);
-  const filtersOpen = app.querySelector('.fpanel')?.open;
-  const listWas = app.querySelector('.lfil')?.dataset.path;
   if (LISTS.test(location.hash)) beside = location.hash;
   else if (!/^#\/z\//.test(location.hash)) beside = '';
   if (!same) besidePage = false;
@@ -1340,7 +1337,6 @@ function render() {
   loadPhotos(app);
   app.querySelectorAll(SIDEWAYS).forEach((x, i) => { if (side[i]) x.scrollLeft = side[i]; });
   if (sideTop && app.querySelector('.calside')) app.querySelector('.calside').scrollTop = sideTop;
-  if (filtersOpen && app.querySelector('.lfil')?.dataset.path === listWas) app.querySelector('.fpanel').open = true;
   const [left, right] = ['.pl', '.pr'].map((x) => app.querySelector(x));
   if (left) {
     left.scrollTop = scrolls[0] ?? 0;
@@ -1835,7 +1831,6 @@ document.addEventListener('click', (ev) => {
   const t = ev.target;
   // Nabídka pod třemi tečkami se zavře výběrem i kliknutím vedle.
   if (t.closest('[data-shut]')) { t.closest('.flash').hidden = true; return; }
-  document.querySelectorAll('.fpanel[open]').forEach((x) => { if (!t.closest('.fpanel')) x.open = false; });
   // Výběr nad seznamem nezavře záznam otevřený vedle něj.
   const pick = t.closest('.panes a, [data-list] a');
   if (pick && !pick.matches('.open') && pick.closest('[data-list]') && app.querySelector('.panes') && LISTS.test(pick.getAttribute('href')) && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
@@ -2113,7 +2108,7 @@ document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.fold && ev.
 document.addEventListener('toggle', (ev) => { if (ev.target.matches?.('.job') && ev.target.isConnected) openJobs.set(Number(ev.target.dataset.case), ev.target.open); }, true);
 
 document.addEventListener('keydown', (ev) => {
-  const menu = ev.key === 'Escape' && document.querySelector('.dots[open], .fpanel[open]');
+  const menu = ev.key === 'Escape' && document.querySelector('.dots[open]');
   if (menu) { menu.open = false; menu.querySelector('summary').focus(); }
   else if (ev.key === 'Escape' && app.querySelector('.panes') && !document.querySelector('dialog[open]') && !ev.target.matches('input, textarea, select')) go(beside);
 });
