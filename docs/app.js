@@ -869,13 +869,13 @@ function setDrafts(list) {
   drafts.set(draftForm(), list);
   draftForm().querySelector('[data-drafts]').innerHTML = draftGoods(list).s;
 }
-/** Řádek produktu: typ, název a dvě poznámky. */
+/** Řádek produktu: typ, název, rozměry a konfigurace. */
 const productText = (it) => h`<div class="name"><b>${CRM.productName(it)}</b>${it.name && CRM.fold(it.name) !== CRM.fold(CATEGORIES[it.category]) ? h`<small>${CATEGORIES[it.category]}</small>` : ''}${it.note ? h`<p class="text">${it.note}</p>` : ''}${it.note2 ? h`<p class="text second">${it.note2}</p>` : ''}</div>`;
 const draftRow = ({ data, photos }, n) => h`<article class="item plain"><div class="ph">${photos.length ? h`<img src="${photos[0][2] ??= URL.createObjectURL(photos[0][1])}" alt="Fotka produktu">${photos.length > 1 ? h`<em aria-hidden="true">${photos.length}</em>` : ''}` : h`<span class="noph">${icon(data.category)}</span>`}</div>
     ${productText(data)}
     <details class="dots"><summary aria-label="Možnosti produktu ${n + 1}" title="Upravit, odebrat">${DOTS}</summary><div><button type="button" data-draft="${n}">${icon('upravit')}Upravit</button><button type="button" data-do="navrhpryc" data-at="${n}">${icon('kos')}Odebrat</button></div></details></article>`;
 const draftGoods = (list) => h`<section class="goods drafts"><div class="dhead"><h2>Produkty <small>${list.length || 'zatím žádné'}</small></h2><button type="button" class="btn small" data-draft="novy" aria-label="Přidat produkt">${icon('plus')}Přidat</button></div>
-  ${list.length ? list.map(draftRow) : h`<p class="empty">Vyberte typ, napište název a zbytek do poznámek.</p>`}</section>`;
+  ${list.length ? list.map(draftRow) : h`<p class="empty">Vyberte typ, napište název, rozměry a konfiguraci.</p>`}</section>`;
 function openDraft(at) {
   const x = draftsOf()[at];
   popup(itemWindow({ id: 'produkt-navrh', attrs: h`data-do="navrh" data-at="${x ? at : ''}"`, it: x?.data, cat: x?.data.category ?? draftsOf().at(-1)?.data.category, remove: x && h`data-do="navrhpryc" data-at="${at}"` }), 'produkt-navrh');
@@ -890,16 +890,16 @@ const itemRow = (c, it, n) => h`<article class="item plain"><div class="ph">${c.
     ${productText(it)}
     <details class="dots"><summary aria-label="Možnosti produktu ${n + 1}" title="Upravit, smazat">${DOTS}</summary><div><button data-open="produkt-${it.id}">${icon('upravit')}Upravit</button><button data-do="produktpryc" data-item="${it.id}" data-confirm="Smazat produkt i s jeho fotkami?">${icon('kos')}Smazat</button></div></details>
     ${c.photos.filter((p) => p.item === it.id).length > 1 ? h`<div class="spec">${photosHtml(c, it.id)}</div>` : ''}</article>`;
-const goodsCard = (c) => h`${openCard(c, 'produkty', 'Produkty', String(c.items.length || 'zatím žádné'), c.items.length ? c.items.map((it, n) => itemRow(c, it, n)) : h`<p class="empty">Zatím žádné produkty. Vyberte typ, napište název a zbytek do poznámek.</p>`,
+const goodsCard = (c) => h`${openCard(c, 'produkty', 'Produkty', String(c.items.length || 'zatím žádné'), c.items.length ? c.items.map((it, n) => itemRow(c, it, n)) : h`<p class="empty">Zatím žádné produkty. Vyberte typ, napište název, rozměry a konfiguraci.</p>`,
   { cls: 'goods', always: true, acts: h`<button class="btn small" data-open="produkt-novy" aria-label="Přidat produkt">${icon('plus')}Přidat</button>` })}${c.items.map((it) => itemForm(c, it))}${itemForm(c)}`;
 
-/** Jediné okno na produkt: typ, název a dvě poznámky, k tomu fotky. */
+/** Jediné okno na produkt: typ, název, rozměry a konfigurace, k tomu fotky. */
 const itemWindow = ({ id, attrs, it, cat, remove }) => h`<dialog id="${id}" class="wide"><form ${attrs}>
   <h2>${it ? 'Upravit produkt' : 'Přidat produkt'}</h2>
   <fieldset class="pick"><legend>Typ</legend><div class="cats">${map(CATEGORIES, (k, l) => h`<label><input type="radio" name="category" value="${k}" required data-type ${k === cat ? 'checked' : ''}><span>${icon(k)}${l}</span></label>`)}</div></fieldset>
   <label class="f"><span>Název</span><input name="name" value="${it?.name}" maxlength="300" autocomplete="off" placeholder="vyberte, nebo napište vlastní" list="${id}-nazvy"><datalist id="${id}-nazvy">${nameOptions(cat)}</datalist></label>
-  <label class="f"><span>Poznámka</span><textarea name="note" rows="3" maxlength="3000" placeholder="třeba rozměry a počet kusů">${raw('\n')}${it?.note}</textarea></label>
-  <label class="f"><span>Další poznámka</span><textarea name="note2" rows="3" maxlength="3000">${raw('\n')}${it?.note2}</textarea></label>
+  <label class="f"><span>Rozměry</span><textarea name="note" rows="3" maxlength="3000" placeholder="třeba 1200 × 1500 mm, 2 ks">${raw('\n')}${it?.note}</textarea></label>
+  <label class="f"><span>Konfigurace</span><textarea name="note2" rows="3" maxlength="3000">${raw('\n')}${it?.note2}</textarea></label>
   <label class="f"><span>Fotky</span><input type="file" accept="image/*" multiple></label>
   <div class="actions"><button class="btn primary">${it ? 'Uložit' : 'Přidat'}</button>${it ? '' : h`<button class="btn" name="more" value="1">Přidat a další</button>`}${remove ? h`<button type="button" class="btn danger" ${remove}>Smazat</button>` : ''}${closeBtn}</div></form></dialog>`;
 /** Nabídka názvů k typu: obvyklé a ty, které už firma použila. */

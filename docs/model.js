@@ -113,8 +113,8 @@
       n.plannedHours = c.plannedHours || 0;
       n.users = c.users ?? [];
       n.photos = (c.photos ?? []).map(({ id, item, at: on, kind }) => ({ id, item: item ?? 0, at: on, kind: kind ?? '' }));
-      // Rozměr, pozice, kusy a zaměřené údaje se složí do první poznámky, původní poznámka zůstane druhá.
-      n.items = (c.items ?? []).map((i) => ({ id: i.id, category: CATEGORIES[i.category] ? i.category : 'ostatni', name: i.name ?? '', note: [i.qty > 1 && `${i.qty} ks`, (i.width || i.height) && `${i.width || '?'} × ${i.height || '?'} mm`, i.place, i.subtype && SUB[i.subtype].toLowerCase(), ...Object.entries(i.params ?? {}).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(', '), note2: i.note ?? '' }));
+      // Rozměr, kusy a pozice se složí do Rozměrů, zaměřené údaje a poznámka do Konfigurace.
+      n.items = (c.items ?? []).map((i) => ({ id: i.id, category: CATEGORIES[i.category] ? i.category : 'ostatni', name: i.name ?? '', note: [i.qty > 1 && `${i.qty} ks`, (i.width || i.height) && `${i.width || '?'} × ${i.height || '?'} mm`, i.place].filter(Boolean).join(', '), note2: [i.subtype && SUB[i.subtype].toLowerCase(), ...Object.entries(i.params ?? {}).map(([k, v]) => `${k}: ${v}`), i.note].filter(Boolean).join(', ') }));
       if (!n.items.length && CATEGORIES[c.category]) n.items.push({ id: newId(s), category: c.category, name: '', note: c.subtype ? SUB[c.subtype] : '', note2: '' });
       n.suppliers = [...new Set([...buys.map((p) => p.supplier), ...(c.items ?? []).map((i) => i.supplier), c.section === 'horrman' ? maker : 0].filter(Boolean))];
       if (c.section === 'horrman' && !back) Object.assign(n, { hormann: true, year: c.year, no: c.seq });
@@ -412,7 +412,7 @@
       const was = a.items.find((x) => x.id === i.id);
       if (!was) continue;
       const name = productName(i);
-      for (const [label, show] of [['typ', (x) => CATEGORIES[x.category]], ['název', (x) => x.name], ['poznámka', (x) => x.note], ['další poznámka', (x) => x.note2]]) put(`${name}, ${label}`, show(was), show(i));
+      for (const [label, show] of [['typ', (x) => CATEGORIES[x.category]], ['název', (x) => x.name], ['rozměry', (x) => x.note], ['konfigurace', (x) => x.note2]]) put(`${name}, ${label}`, show(was), show(i));
     }
     return out;
   }
@@ -628,7 +628,7 @@
       ['Reklamace', c.claim && `Reklamace: ${c.claim}`], ['Záloha', c.deposit && `Záloha ${depositText(c.deposit)}`],
       ...c.users.map((id) => ['Montér', s.users.find((x) => x.id === id)?.name]), ...c.suppliers.map((id) => ['Dodavatel', sup(id)]),
       ...Object.entries(c.fap).map(([, no]) => ['Faktura přijatá', no]),
-      ...c.items.flatMap((i) => [['Produkt', i.name], ['Typ', CATEGORIES[i.category]], ['Poznámka k produktu', [i.note, i.note2].filter(Boolean).join(', ')]]),
+      ...c.items.flatMap((i) => [['Produkt', i.name], ['Typ', CATEGORIES[i.category]], ['Rozměry', i.note], ['Konfigurace', i.note2]]),
       ...c.events.filter((e) => e.kind === 'poznamka').map((e) => ['Poznámka', e.text]), ...c.legacy.map(([k, t]) => [`${k} (starší verze)`, t]),
     ].filter(([, t]) => t);
   }
