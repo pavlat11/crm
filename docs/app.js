@@ -183,6 +183,12 @@ PATHS.zvonek = '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>';
 PATHS.montaz = '<path d="M4 4h11l5 4v2H4zM8 10h4v11H8z"/>';
 const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`);
 const DOTS = raw('<svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="9" r="1.8"/><circle cx="9" cy="9" r="1.8"/><circle cx="15" cy="9" r="1.8"/></svg>');
+/** Příjmení. Celé jméno, když je jednoslovné, končí jen písmenem („Montér A“) nebo má stejné příjmení víc montérů. */
+const surname = (u) => {
+  const last = (x) => x.name.trim().split(/\s+/).pop();
+  const own = last(u);
+  return own.replace('.', '').length < 2 || S.users.some((x) => x !== u && x.active && x.installer && last(x) === own) ? u.name : own;
+};
 const badge = (u) => h`<span class="mark" style="--c:${u.color}" title="${u.name}">${u.mark || u.name[0]}</span>`;
 const options = (list, sel) => list.map(([v, l]) => h`<option value="${v}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${l}</option>`);
 const field = (label, name, value = '', attrs = '') => h`<label class="f"><span>${label}</span><input name="${name}" value="${value ?? ''}" ${raw(attrs)}></label>`;
@@ -1189,8 +1195,8 @@ function listParts(path, f, selected = 0) {
   const [shown, pager] = paged(found, path, f);
   // Možnosti jsou rovnou vypsané: jedno kliknutí filtr zapne, druhé vypne.
   const group = (key, label, list, hideEmpty = false) => {
-    const items = list.map(([v, l, pre = '']) => [String(v), l, pre, count({ [key]: String(v) })]).filter(([v, , , n]) => n || !hideEmpty || f[key] === v);
-    return items.length ? h`<div class="fgroup f-${key}" role="group" aria-label="${label}"><b>${label}</b><div>${items.map(([v, l, pre, n]) => h`<a class="${n ? '' : 'zero'}" title="${l}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}<span>${l}</span><small>${n}</small></a>`)}</div></div>` : '';
+    const items = list.map(([v, l, pre = '', title = l]) => [String(v), l, pre, count({ [key]: String(v) }), title]).filter(([v, , , n]) => n || !hideEmpty || f[key] === v);
+    return items.length ? h`<div class="fgroup f-${key}" role="group" aria-label="${label}"><b>${label}</b><div>${items.map(([v, l, pre, n, title]) => h`<a class="${n ? '' : 'zero'}" title="${title}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}<span>${l}</span><small>${n}</small></a>`)}</div></div>` : '';
   };
   const hidden = active.filter((k) => k !== 'kat' && k !== 'kdo').length;
   const more = moreFilters || hidden > 0;
@@ -1205,7 +1211,7 @@ function listParts(path, f, selected = 0) {
         ${hidden ? '' : h`<button type="button" class="btn small fmore" data-do="dalsifiltry" aria-expanded="${more}">${icon('filtr')}${more ? 'Méně filtrů' : 'Další filtry'}</button>`}
         ${active.length ? h`<a class="fclear" href="${noFilter}"><span aria-hidden="true">×</span>Zrušit<em> filtry</em></a>` : ''}</form></div>
     ${path === 'vse' ? '' : h`<nav class="whotabs" aria-label="Stav">${map(defs, (k, [label]) => (k === 'nova' && k !== state && !count({ stav: k }) ? '' : h`<a href="${href(path, { ...f, stav: k === 'vse' ? '' : k, str: '' })}" ${k === state ? raw('aria-current="true"') : ''}>${icon(TAB_ICON[k])}${label} <small>${count({ stav: k })}</small></a>`))}</nav>`}
-    <div class="fgroups">${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, u.name, badge(u)]))}${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}
+    <div class="fgroups">${group('kdo', 'Montér', S.users.filter((u) => u.installer && u.active).map((u) => [u.id, surname(u), badge(u), u.name]))}${group('kat', 'Typ výrobku', map(CATEGORIES, (k, l) => [k, l, icon(k)]))}
       ${more ? h`${group('dod', 'Dodavatel', S.suppliers.filter((x) => x.active).sort(byName).map((x) => [x.id, x.name]), true)}${group('zal', 'Záloha', map(CRM.DEPOSITS, (k, [l]) => [k, l, icon(k === 'ano' ? 'check' : 'penize')]))}${group('rek', 'Reklamace', [['1', 'S reklamací', icon('reklamace')]])}` : ''}</div>`,
     empty: h`<p class="empty">${active.length || f.q || state !== 'vse' ? 'Tomuto výběru nic neodpovídá.' : path === 'objednavky' || path === 'hormann' ? 'Zatím tu nic není. Objednávku vytvoříte z poptávky.' : 'Zatím tu nic není.'}</p>`,
   };

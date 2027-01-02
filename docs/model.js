@@ -655,6 +655,11 @@
   ];
   /** Přidá ukázku a vrátí kreslené obrázky, které k ní patří: [id, typ, podoba]. */
   function addSamples(s) {
+    // Výchozí „Montér A“ dostane v ukázce vymyšlené příjmení, skutečná jména zůstanou.
+    for (const [mark, name] of Object.entries({ A: 'Adam Vzorek', B: 'Bedřich Zkouška', G: 'Gustav Příklad', M: 'Martin Ukázka', V: 'Vít Pokusný' })) {
+      const u = s.users.find((x) => x.name === `Montér ${mark}`);
+      if (u) u.name = name;
+    }
     const me = s.me;
     const crew = s.users.filter((u) => u.installer && u.active).map((u) => u.id);
     const supplier = (name) => s.suppliers.find((x) => x.name === name)?.id ?? s.suppliers[0]?.id;
