@@ -1187,7 +1187,7 @@ function listParts(path, f, selected = 0) {
   // Možnosti jsou rovnou vypsané: jedno kliknutí filtr zapne, druhé vypne.
   const group = (key, label, list, hideEmpty = false) => {
     const items = list.map(([v, l, pre = '']) => [String(v), l, pre, count({ [key]: String(v) })]).filter(([v, , , n]) => n || !hideEmpty || f[key] === v);
-    return items.length ? h`<div class="fgroup f-${key}" role="group" aria-label="${label}"><b>${label}</b><div>${items.map(([v, l, pre, n]) => h`<a class="${n ? '' : 'zero'}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}<span>${l}</span><small>${n}</small></a>`)}</div></div>` : '';
+    return items.length ? h`<div class="fgroup f-${key}" role="group" aria-label="${label}"><b>${label}</b><div>${items.map(([v, l, pre, n]) => h`<a class="${n ? '' : 'zero'}" title="${l}" href="${href(path, { ...f, [key]: f[key] === v ? '' : v, str: '' })}" ${f[key] === v ? raw('aria-current="true"') : ''}>${pre}<span>${l}</span><small>${n}</small></a>`)}</div></div>` : '';
   };
   const hidden = active.filter((k) => k !== 'kat' && k !== 'kdo').length;
   const more = moreFilters || hidden > 0;
