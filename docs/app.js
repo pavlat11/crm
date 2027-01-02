@@ -922,7 +922,8 @@ const STEP_ICON = { zamerit: 'metr', zamereno: 'check', nabidka: 'faktura', vyri
 /** tone: on = hotovo, now = právě na řadě, part = zčásti hotovo, '' = teprve bude. */
 const axisStep = (key, tone, label, small, attrs) => h`<li class="${tone}" ${tone.includes('now') ? raw('aria-current="step"') : ''}><button ${attrs} title="${label}"><i>${icon(STEP_ICON[key])}</i><b>${label}</b><small>${small}</small></button></li>`;
 function axis(c) {
-  const steps = Object.entries(STEPS[c.section]);
+  // Zaměřit je jen výchozí stav poptávky, na ose je až to, co se odškrtává.
+  const steps = Object.entries(STEPS[c.section]).filter(([k]) => k !== 'zamerit');
   if (CRM.isOrder(c)) {
     const now = steps.find(([k]) => !CRM.stepDone(c, k))?.[0];
     const nos = Object.values(c.fap).join(', ');
@@ -933,7 +934,7 @@ function axis(c) {
     });
   }
   const at = steps.findIndex(([k]) => k === c.state);
-  const todo = at === 0; // první stav je úkol, další říkají, co je hotové
+  const todo = c.section === 'servis' && at === 0; // Nevyřízeno je úkol, další stavy říkají, co je hotové
   return steps.map(([k, label], i) => axisStep(k, (todo ? i < at : i <= at) ? 'on' : i === (todo ? at : at + 1) ? 'now' : '', label, '', h`data-step="${k}" data-row="${c.id}"`));
 }
 
@@ -1952,7 +1953,12 @@ function clickStep(id, k) {
     run(() => step(id, (s, x) => CRM.setStep(s, x, k, !x.steps[k]), c.steps[k] ? 'zase neobjednáno' : 'objednáno'));
     return;
   }
-  if (k === c.state) return;
+  if (k === c.state) {
+    // Znovu na hotový krok: vrátí se o jeden zpátky.
+    const keys = Object.keys(STEPS[c.section]);
+    if (keys.indexOf(k) > 0) run(() => doStep(id, keys[keys.indexOf(k) - 1]));
+    return;
+  }
   if (c.section === 'poptavka' && k === 'vyrizeno') { openFinish(id); return; }
   run(() => doStep(id, k));
 }
